@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <!-- A task rail: finished nodes lead into the one with the check. -->
+  <path d="M7 18h17" stroke="url(#taskline)" stroke-width="4" stroke-linecap="round" />
+  <circle cx="7" cy="18" r="3.4" fill="url(#taskline)" />
+  <circle cx="16" cy="18" r="3.4" fill="url(#taskline)" />
+  <circle cx="26" cy="18" r="7" fill="url(#taskline)" />
+  <path d="M22.8 18l2.3 2.3 4.1-4.6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+  <defs>
+    <linearGradient id="taskline" x1="6" y1="6" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1E40AF" />
+      <stop offset="1" stop-color="#60A5FA" />
+    </linearGradient>
+  </defs>
+</svg>

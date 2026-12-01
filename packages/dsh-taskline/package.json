@@ -1,0 +1,36 @@
+{
+  "name": "dsh-taskline",
+  "version": "0.2.0",
+  "type": "module",
+  "main": "bundle.js",
+  "exports": {
+    ".": "./bundle.js",
+    "./bundle": "./bundle.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bundle.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "description": "Attribution-based compaction bundle for DeepSeek Harness: tasks and gaps bound what gets folded",
+  "dependencies": {
+    "dsh-taskline-core": "file:../dsh-taskline-core",
+    "dsh-taskline-engine": "file:../dsh-taskline-engine",
+    "dsh-taskline-ui": "file:../dsh-taskline-ui"
+  },
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": ">=0.2.2-0 <0.3.0"
+  },
+  "icon": "./icon.svg"
+}

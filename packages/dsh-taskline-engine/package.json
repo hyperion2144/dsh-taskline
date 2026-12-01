@@ -1,0 +1,29 @@
+{
+  "name": "dsh-taskline-engine",
+  "version": "0.2.0",
+  "type": "module",
+  "main": "src/engine.js",
+  "exports": {
+    ".": "./src/engine.js",
+    "./host": "./src/host/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "dsh-taskline-core": "file:../dsh-taskline-core"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-compaction": ">=0.2.2-0 <0.3.0",
+    "@deepseek-ai/dsh-compaction-basic": ">=0.2.2-0 <0.3.0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-0 <0.3.0",
+    "@deepseek-ai/dsh-session": ">=0.2.2-0 <0.3.0"
+  },
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": ">=0.2.2-0 <0.3.0"
+  },
+  "description": "Compaction engine for dsh-taskline: takes over DSH compaction and folds by attributed unit"
+}
