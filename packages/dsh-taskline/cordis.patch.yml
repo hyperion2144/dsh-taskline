@@ -1,0 +1,33 @@
+# dsh-taskline bundle layer.
+# 1. The gate entry (always on) registers the internal/config hook that renames the
+#    preset-embedded compaction engine to dsh-taskline-engine, and provides the
+#    ordering latch the preset rows inject. Never disable it: the presets would wait
+#    forever.
+# 2. The host-plane engine: preset profiles (web) never use the host row; preset-less
+#    profiles (headless, tui) run on it, so taskline's engine replaces it there.
+# 3. Preset rows inject the latch so the hook is registered before their config is
+#    resolved. DSH 0.2.3 ships no inject list on these rows; re-check on upgrade.
+- insert:
+    - id: taskline-gate
+      name: dsh-taskline-engine/host
+    - id: taskline-engine
+      name: dsh-taskline-engine
+    - id: taskline-bundle
+      name: dsh-taskline/bundle
+      group: true
+      config:
+        - id: taskline
+          name: dsh-taskline-core
+          config: { nesting: { maxDepth: 0 }, pressure: { softRatio: 0.6, hardRatio: 0.85, nudgeWaitTurns: 3, autoFold: true }, fold: { maxChunkTokens: 30000, refoldGroupSize: 4 }, recall: { maxTokens: 8000 }, state: { enabled: true } }
+        - id: taskline-ui
+          name: dsh-taskline-ui
+- id: compaction-basic
+  disabled: true
+- id: preset-standard
+  inject: [tasklineCompactionPolicy]
+- id: preset-ptc
+  inject: [tasklineCompactionPolicy]
+- id: preset-minimal
+  inject: [tasklineCompactionPolicy]
+- id: preset-cordis
+  inject: [tasklineCompactionPolicy]
