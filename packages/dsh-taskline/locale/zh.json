@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "任务线",
+    "description": "让任务拥有对话：上下文按归因的任务或间隙折叠，带压缩提示、取回和侧边栏任务树。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

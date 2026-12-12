@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Taskline",
+    "description": "Tasks own the conversation: context is folded by attributed task or gap, with nudges, recall and a task tree in the sidebar.",
+    "detail": "docs/DETAIL.md"
+  }
+}
