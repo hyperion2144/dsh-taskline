@@ -73,14 +73,14 @@ function normalizeLanguage(value) {
 const en = {
   tools: {
     task_read:
-      'Read one folding unit: with `unitId` — a unit from the compress prompt ("t-3", "gap-42"), a task id, or the id with a seq tail ("t-3#120") — it answers that unit\'s turns and its full step list (seq, characters, characters so far, excerpt, and whether a cut may end there), plus `boundaries` — the seqs a cut may END a part at — and `splitEnd`, the seq the last part must end at. A unit with more steps than one page pages with offset and nextOffset. It is also how a gap\'s content is read.',
+      'Read folding units. WITHOUT unitId it lists every foldable unit of the current plan (id, title, kind, tokens) — the authoritative list when a stale prompt is silent. WITH `unitId` — a unit from the compress prompt or that list ("t-3", "gap-42"), a task id, or the id with a seq tail ("t-3#120") — it answers that unit\'s turns and its full step list (seq, characters, characters so far, excerpt, and whether a cut may end there), plus `boundaries` — the seqs a cut may END a part at — and `splitEnd`, the seq the last part must end at. A unit with more steps than one page pages with offset and nextOffset. It is also how a gap\'s content is read.',
     compress:
       'Fold taskline units with summaries you write. units: [{ unitId, summary }] — unitId from task_read or a taskline nudge (closed tasks, gaps, partial turns). An open task\'s head is foldable too: it carries its boundary, and may take an endSeq to pick it — write the task note first. Defer folding with { defer: one-line reason } when the current step still needs the content: the nudge counts as answered and re-fires when its conditions are met again. A tiny unit (a few sentences of gap, a couple of calls) need not get a full summary: { unitId, discard: true } folds it with NO summary, or { unitId, summary: one sentence, discard: true } keeps a one-line note — recall still returns the original. The folded span is replaced by your summary; use recall to pull originals back. The call is all or nothing: a unit that is refused (a summary under 50 characters or over 20000, a unit that is not foldable now) keeps the whole call from folding and comes back in `rejected` with the reason; rewrite and call again.One call folds a minimum of content in all: combine small units into it(the result says so when it is under).How long a summary should be follows what there is to record, never a share of the unit.Earlier compress calls in the history show their folded units without the summary — it exists once, as the checkpoint; write a new summary for every unit you fold.In a released call\'s arguments the summary field holds exactly the marker sentence "' + RELEASED_SUMMARY + '" — that is not a summary and never a format to copy into a new call. Compress units that lie next to each other in the same call: one replacement for a run costs one extra uncached tail, and skipping a unit between two you compress splits the fold into several replacements. A tool result the engine pruned in place is recalled as pruned-<seq>, the seq named in the marker inside it. A large tool result stored on arrival is replaced by a placeholder on the surface; its original comes back through recall as ccr-<seq>, the seq named in the placeholder. ',
     recall:
       'Return the original text of a folded unit as this call\'s result (nothing is replaced or restored). With unitId and query: only the passages that match (up to 8). With unitId alone: the whole unit, in pages of recall.maxTokens — pass the returned nextOffset as offset to continue. With query alone (offset optional): search every folded unit and every pruned tool result and answer with the unitIds and passages, 8 units per page ranked by the terms they match. A tool result the engine pruned is a unit too: pruned-<seq>.',
     compressOrder: '{id} stays for now: while a nudge is out, fold the units it recommends first ({units}) — a fold of an older unit re-bills everything behind it. Name all of the recommended ones in this call and the older ones may go with them.',
     compressReleased: 'the summary you sent is not a summary — it is the marker sentence a released call keeps in its place ("' + RELEASED_SUMMARY + '"). This unit is NOT folded yet: call compress again and write a new summary for it, as the summary spec describes; never copy the marker',
-    compressNotFoldable: 'this unit is not foldable now (it is protected, already folded, or not a unit of the current plan); task_read lists the units that are',
+    compressNotFoldable: 'this unit is not foldable now (it is protected, already folded, or not a unit of the current plan); task_read without unitId lists the units that are',
     summariesInCheckpoint: 'the summaries you sent are written: they are the checkpoint above this call now. This call keeps only the unit ids — the summaries were released, not lost; no summary is missing.',
     compressSummaryLength: 'the summary is {length} characters: it runs from {min} to {max}',
     requireNudgeNone: 'compress needs a taskline nudge to answer: none has been shown in this session yet (requireNudge is on).',
@@ -106,6 +106,8 @@ Tasks are the unit of attribution: every message belongs to the task that was op
 Folding follows growth: once a step's worth of consumed content is foldable, a taskline nudge names the units it recommends — the most recently consumed ones, about one step. Fold them in your next step, together with that step's other calls (a step spent on compress alone costs one more request of the whole context), with one compress({ units: [{ unitId, summary }] }) call; leave the older units where they are unless you need them folded. You may fold less, or refuse, when the current step still needs the content. Write each summary to the summary spec below. Your summaries keep more than the engine's; units you leave unanswered are folded by the engine after the configured turns, with a worse summary.
 `,
   timelineDiscipline: `## Task discipline with Timeline
+
+Decide whether the work deserves a task tree BEFORE you start: work that needs several steps, several deliverables, or will span more than one reply gets a task tree first (timeline_tasks) so every step lands inside a task's window; a single short answer that needs no multi-step work gets none. Do not wait for the user to ask for one.
 
 The task list itself lives in the Timeline plugin (timeline_tree, timeline_tasks, timeline_pull); taskline derives attribution, folding and recall from it. Timeline's own guidance covers building and structuring the plan; this section carries the order Timeline does not enforce, and the taskline guard rejects a call that breaks it. One active task at a time — it is the unit the fold names — and separate start and finish updates:
 
@@ -186,7 +188,7 @@ Tool calls are searched by their arguments and tool results by their output; the
 const zh = {
   tools: {
     task_read:
-      '读取一个折叠单元：带 `unitId`——compress 提示里的单元（"t-3"、"gap-42"）、任务 id、或带 seq 尾巴的 id（"t-3#120"）——返回该单元的轮清单与完整步骤清单（序号、本步字符数、至今累计字符数、摘录、该处能否作为切点），以及 `boundaries`——切分时可以作为一个部分终点的 seq——和 `splitEnd`，最后一段必须结束的序号。步骤超过一页时用 offset 翻页（返回 nextOffset）。间隙的内容也用它读取。',
+      '读取折叠单元。不带 unitId 时返回当前计划里全部可折叠单元的清单（id、标题、类型、token 数）——提示过期失联时的权威清单。带 `unitId`——compress 提示或该清单里的单元（"t-3"、"gap-42"）、任务 id、或带 seq 尾巴的 id（"t-3#120"）——返回该单元的轮清单与完整步骤清单（序号、本步字符数、至今累计字符数、摘录、该处能否作为切点），以及 `boundaries`——切分时可以作为一个部分终点的 seq——和 `splitEnd`，最后一段必须结束的序号。步骤超过一页时用 offset 翻页（返回 nextOffset）。间隙的内容也用它读取。',
     compress:
       '用你自己写的摘要折叠 taskline 单元。units: [{ unitId, summary }] —— unitId 来自 task_read 或 taskline 提示（已关闭任务、间隙、部分轮次）。开放任务的头部也可折叠：单元自带边界，可用 endSeq 自选边界——折之前先写任务备注。小单元（几句话的间隙、几个调用的小任务）不值得写完整摘要时，用 { unitId, discard: true } 不写摘要直接丢弃，或 { unitId, summary: 一句话, discard: true } 留一句备忘——原文仍可用 recall 取回。当前步骤还需要这些内容时，可用 { defer: 一句原因 } 推迟折叠：提示记为已处理，条件再次满足时会重新提醒。被折叠的区间会替换为你的摘要；需要原文时用 recall 取回。整批要么全折、要么不折：有单元被拒（摘要不足 50 字或超过 20000 字、单元当前不可折）时这次调用什么都不折，被拒的单元和原因随 `rejected` 返回，改好后重新调用。一次调用至少要折够一个最小量：小单元合并进同一次调用（不够时返回里会说明）。摘要该写多长跟着要记的内容走，不算单元的比例。历史里更早的 compress 调用，已折叠的单元不再带摘要——它只以检查点的形式存在一份；你折的每个单元都写新的摘要。历史调用参数里的 summary 位置只会是标记句「' + RELEASED_SUMMARY + '」——它不是摘要，也绝不是可以照抄进新调用的格式。相邻的单元尽量在同一次调用中一起压缩：跳过中间某个单元会把一次折叠拆成多次替换。引擎原地裁剪过的工具结果用 pruned-<seq> 取回，seq 写在结果里的裁剪标记处。到货即入库的大工具结果在表面上是占位符，原文用 ccr-<seq> 取回，seq 写在占位符里。',
     recall:
@@ -226,6 +228,8 @@ const zh = {
 折叠跟着增量走：攒够一步时，taskline 提示会列出它建议的单元——最近消费的那几个，约一步的量。在你的下一步里把它们和那一步的其它调用放在一起折（单独为 compress 停一步，会多付一次整段上下文），用一次 compress({ units: [{ unitId, summary }] })；更旧的单元留在原处，除非你需要它们被折叠。当前步骤还要用这些内容时，可以少折或拒绝。摘要按下面的摘要规格写。你的摘要比引擎的好；多轮未处理的单元会被引擎折叠，摘要会更差。
 `,
   timelineDiscipline: `## 用 Timeline 维护任务的纪律
+
+动手之前先判断这项工作是否值得建任务树：需要多个步骤、多个交付物、或会跨越多轮回复的工作，先用 timeline_tasks 建任务树再开工，让每一步都落在某个任务的区间里；一步就能答完、不需要多步工作的简单回复不建。不要等用户开口要求。
 
 任务列表本身由 Timeline 插件维护（timeline_tree、timeline_tasks、timeline_pull）；taskline 从中推导归属、折叠和取回。Timeline 自己的指引负责建树与拆分；这一节写的是 Timeline 没有规定的顺序，违反规则的调用会被 taskline 的守卫拒绝。同一时间只有一个任务处于进行中——它就是折叠命名的单元——并且开始和完成分开更新：
 
@@ -312,3 +316,4 @@ export function tTexts(preference) {
   const dictionary = texts(preference)
   return { ...dictionary, fill: (template, params) => fill(template, params) }
 }
+

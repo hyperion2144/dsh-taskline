@@ -50,7 +50,7 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
   const [frameInset, setFrameInset] = useState<number | null>(null)
   const clock = minuteAt(now)
   // Newly saved reports may end after the last minute tick; show them without a faster clock.
-  const liveAnchor = view.reports.reduce(
+  const liveAnchor = (view?.reports ?? []).reduce(
     (latest, report) => (report.end < clock + MINUTE_MS ? Math.max(latest, report.end) : latest),
     clock,
   )
@@ -59,9 +59,9 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
   const scales = useMemo(() => [2, 24, 120, 360, 1200, 3600, viewport * 60], [viewport])
   const configured = reportPeriods(cadence)
   const spans = Array.from(
-    { length: view.reports.reduce((count, report) => Math.max(count, report.level + 1), configured.length) },
+    { length: (view?.reports ?? []).reduce((count, report) => Math.max(count, report.level + 1), configured.length) },
     (_, index) => {
-      const saved = view.reports.findLast(report => report.level === index)
+      const saved = (view?.reports ?? []).findLast(report => report.level === index)
       return configured[index] ?? (saved && savedPeriod(saved)) ?? MINUTE_MS
     },
   )

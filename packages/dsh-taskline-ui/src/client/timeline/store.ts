@@ -36,7 +36,7 @@ export interface ViewState {
   anchor: number | null
   /** The last report present when the user entered history. Null means the list was empty. */
   historyReport: IntervalReport['id'] | null | undefined
-  tab: 'tasks' | 'timeline'
+  tab: 'tasks' | 'folds' | 'timeline'
   historyOpen: boolean
   details: Record<'tasks' | 'timeline', { target: DetailTarget; scrollTop: number }[]>
   drafts: Record<string, AnnotationDraft>

@@ -98,7 +98,7 @@ export function planUnits(input) {
     const type = eventOf(seq)?.type
     return type === 'system/message' || type === 'developer/message'
   })
-  // A row taskline itself appended (a nudge, a snapshot, a control request): a
+  // A row taskline itself appended (a nudge, a snapshot): a
   // few hundred tokens of instruction, spent once handled. It never ends a run
   // of checkpoints — the group folds through it — or a nudge that landed
   // between two checkpoints would keep them from ever re-folding together

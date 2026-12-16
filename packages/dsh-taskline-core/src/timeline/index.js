@@ -8,12 +8,15 @@
  * consumer (planner, state line, projection, tools) works unchanged.
  */
 
-import { surfaceFor } from '../records.js'
+import { setTimelineSource, surfaceFor } from '../records.js'
 import { judgeRecords } from '../model/surface.js'
 import { eventAt, isHumanMessage, positionOf, surfaceSeqs, turnLayout } from '../attribution/anchors.js'
 import { timelineLogOf } from './records.js'
 import { deriveLifecycles } from './derive.js'
 import { assignNumbers } from './numbering.js'
+// Register with records (instead of records importing back): one-way edges,
+// no module cycle (see records.js).
+setTimelineSource({ logOf: timelineLogOf, tasksOf: timelineTasksOf })
 
 /**
  * A root task starts where its turn's opening human message sits (the rule

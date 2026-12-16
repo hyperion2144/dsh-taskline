@@ -4,7 +4,7 @@
  * Timeline rewrites the whole tree on every update, so a diff between
  * neighbouring snapshots yields the only three facts attribution needs:
  * a task first appeared, it entered `active`, and it entered `done`/`retired`
- * (plan §6.2). Rules beyond those three keep the result determinate even
+ * (ADR 0022). Rules beyond those three keep the result determinate even
  * when the model breaks the one-active-at-a-time discipline:
  *
  * - Handover: while a task is active, another task with no ancestor relation

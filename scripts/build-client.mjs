@@ -5,22 +5,22 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
+const uiPkg = resolve(root, 'packages/dsh-taskline-ui')
 const out = resolve(root, 'packages/dsh-taskline-ui/client/lib/client.js')
 await mkdir(dirname(out), { recursive: true })
 await build({
   entryPoints: [resolve(root, 'packages/dsh-taskline-ui/src/client/cover.tsx')],
   bundle: true,
-  // d3-time lives in the official timeline package's node_modules (the host
-  // module table has no d3-time entry — the official client bundles it), so
-  // alias it there and let esbuild inline it into our bundle.
-  alias: {
-    'd3-time': '/Users/mutou/vault/projects/deepseek-harness/packages/experimental/timeline/node_modules/d3-time',
-  },
+  // d3-time is a devDependency: the host module table has no d3-time entry
+  // (the official client bundles it), so esbuild inlines it into our bundle.
   format: 'cjs',
   platform: 'browser',
   target: 'es2022',
   jsx: 'automatic',
-  external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*', 'zod'],
+  // zod is NOT external: the host module table has no zod entry, so a bare
+  // require('zod') returns undefined at load time and the whole client factory
+  // throws on the first z.array() call — white panel. esbuild inlines it.
+  external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/*'],
   write: false,
   logLevel: 'silent',
 }).then(async (result) => {

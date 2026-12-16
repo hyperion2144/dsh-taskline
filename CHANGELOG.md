@@ -8,8 +8,11 @@
 - Timeline 折叠试验脚本：`scripts/verify/s4-fold-trial.mjs` 从会话日志判定模型驱动的 compress→fold→recall 全链（by 标记、归属、重叠、取回非空），`scripts/verify/timeline-fold-trial.sh` 在隔离宿主驱动场景。
 - Timeline 任务纪律约束层：系统提示词新增纪律节（同一时间只有一个任务进行中、切换先暂停、做完当轮设 done 并写 note、一次调用只改一个任务状态；Timeline 插件缺席时整节不注入），`timeline_tasks` 守卫拒绝破坏归属的调用（两个叶子同时进行、待开始直接完成、新任务带完成；退役不受限，组任务不算叶子），状态行在树上有多个进行中叶子时点名提醒；新增设置 `tasks.guard`、`tasks.autoEnableTimeline`。
 - Timeline 自动启用与降级：安装后首次启动经插件管理服务选中 `@deepseek-ai/dsh-timeline` 并把 `tasks.autoEnableTimeline` 落为 false（只试一次，用户之后关闭不再改写）；启动失败、宿主无该包或已试过时进入降级状态，状态行与侧边栏提示「Timeline 未启用」，对话按未归属间隙记录，折叠照常。
+- Timeline 界面增强：以同 key 高优先级覆盖官方 Timeline 面板，保留官方全部能力与样式，任务行补折叠徽标（单元数与 token 量），任务详情补折叠单元列表与模型摘要；新增「折叠」tab，沿用 0.2.0 折叠页（搜索、折叠合计与取回统计、按任务分组的折叠与取回记录、最新在前排列、展开看摘要）；taskline read RPC 返回 `timelineId` 映射与完整折叠记录。
+- 插件页设置表单：恢复 0.2.0 的设置页（触发、分层、保护、校验、工具结果、模型面、折叠、取回、任务），新增 Timeline 纪律守卫与自动启用两个开关。
+- 删除设置项 `fold.maxUnitChars`、`nesting.maxDepth`（层级由 Timeline 决定）；包版本升到 0.3.0。
 
-## [Unreleased]
+## [0.2.0]（未发布）
 
 ### Added
 

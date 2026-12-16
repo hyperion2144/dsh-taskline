@@ -1,6 +1,6 @@
 /**
  * Owner-only RPC channel the enhanced Timeline panel reads taskline's fold
- * records through (per-task badges and summaries) and syncs the UI language.
+ * records through (per-task fold badges and summaries for the Timeline UI).
  */
 import { buildTree } from '../records.js'
 import { taskSummary } from './summary.js'
@@ -9,16 +9,13 @@ export const TASKLINE_CHANNEL = '/taskline'
 
 /**
  * @param deps.scope connection scope with `sessions`
- * @param deps.read(session) the taskline events (tests inject an in-memory log)
  */
 export function handleTasklineRpc(deps) {
   const forbidden = { ok: false, error: { code: 'taskline/forbidden', message: 'taskline requests require owner access', details: {} } }
-  const read = deps.read ?? readEvents
   return async (method, payload, signal, peer) => {
     if (peer?.principal?.kind !== 'owner') return forbidden
     try {
       signal?.throwIfAborted()
-      // The UI language for host texts needs no session.
       if (method === 'locale') {
         deps.publishLocale?.(payload?.active)
         return { ok: true, value: null }
@@ -29,23 +26,43 @@ export function handleTasklineRpc(deps) {
       }
       switch (method) {
         case 'read': {
-          // buildTree (not a bare event fold) so the engine's own records —
-          // folds, recalls, CCR stores — ride along: the enhanced Timeline panel
-          // renders the per-task fold badges and summaries from them.
           const full = buildTree(session)
-          const folds = full.folds
-            .flatMap((fold) => (Array.isArray(fold.units) ? fold.units : []))
-            .slice(-200)
-            .map((unit) => ({
-              unitId: unit.id,
-              taskId: unit.taskId ?? null,
-              title: unit.title ?? '',
-              kind: unit.kind ?? 'task',
-              tokens: unit.tokens ?? 0,
-              by: unit.by ?? 'model',
-              summary: typeof unit.summary === 'string' ? unit.summary : '',
+          // Flat per-unit rows drive the tree badges and task details; records
+          // keep the whole fold (units, sizes, span, loose, tier) for the
+          // folds page, which groups by task like the 0.2.0 panel did.
+          // The folds page contracts newest-first (0.2.0 reversed its lists in
+          // the projection view); buildTree hands them back in log order.
+          const records = (full.folds ?? []).slice(-200).reverse()
+          const folds = records.flatMap((fold) => {
+            const units = Array.isArray(fold.units) && fold.units.length > 0 ? fold.units : [fold]
+            return units.map((unit) => ({
+              unitId: unit.id ?? unit.unitId ?? fold.unitId ?? '',
+              taskId: unit.taskId ?? fold.taskId ?? null,
+              title: unit.title ?? fold.title ?? '',
+              kind: unit.kind ?? fold.kind ?? 'task',
+              tokens: unit.tokens ?? fold.tokens ?? 0,
+              afterTokens: unit.afterTokens ?? fold.afterTokens ?? null,
+              by: unit.by ?? fold.by ?? 'model',
+              summary: typeof unit.summary === 'string' ? unit.summary : (typeof fold.summary === 'string' ? fold.summary : ''),
             }))
-          return { ok: true, value: { tasks: taskSummary(full).tasks, folds } }
+          })
+          const tasks = [...(full.tasks?.values?.() ?? [])].map((task) => ({
+            id: task.id,
+            timelineId: task.timelineId ?? null,
+            title: task.title,
+            status: task.status,
+            foldState: task.foldState ?? 'none',
+          }))
+          return {
+            ok: true,
+            value: {
+              tasks: tasks.length > 0 ? tasks : taskSummary(full).tasks,
+              folds,
+              records,
+              recalls: (full.recalls ?? []).slice(-200).reverse(),
+              prunes: (full.prunes ?? []).slice(-200).reverse(),
+            },
+          }
         }
         default:
           return { ok: false, error: { code: 'taskline/unknown-method', message: `unknown method ${String(method)}`, details: {} } }

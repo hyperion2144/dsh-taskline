@@ -4,7 +4,7 @@
  * 0.3.0: tasks live in Timeline, so the only taskline events are the folding
  * engine's own records (fold / recall / nudge / nudge-defer / prune / ccr).
  * The task-model ops of 0.2 (create / patch / close / …) are gone; old logs
- * that carry them fold as unattributed gaps (ADR timeline §6.7).
+ * that carry them fold as unattributed gaps (ADR 0022).
  */
 
 export const TASK_EVENT_TYPE = 'plugin:taskline/event'
