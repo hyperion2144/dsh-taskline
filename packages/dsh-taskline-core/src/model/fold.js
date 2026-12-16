@@ -20,6 +20,8 @@ function emptyTree() {
     folds: [],
     // Every range a fold replaced: what decides whether a task's content is gone.
     foldedSpans: [],
+    // Set when foldState ran: every node the folds replaced (timeline tasks merge after).
+    replaced: null,
     recalls: [],
     nudges: [],
     // The model deferred a nudge without folding: it answers the nudge.
@@ -411,6 +413,7 @@ export function foldTaskEvents(events, { foldState = true, surface } = {}) {
   if (foldState) {
     // Every node the folds replaced; a task's content is gone where one of them lies.
     const replaced = replacedBy(tree.foldedSpans, surface)
+    tree.replaced = replaced
     for (const task of tree.tasks.values()) task.foldState = foldStateOf(task, surface, replaced)
   }
   return tree

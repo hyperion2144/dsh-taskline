@@ -39,6 +39,8 @@ export function Panel({ useProjection, request, requestTask, sessionId, t }) {
   const [error, setError] = useState('')
   // One filter for both tabs: titles of tasks, fold units and recalls.
   const [query, setQuery] = useState('')
+  // The Timeline service probe from the mount read (degraded-mode banner).
+  const [timeline, setTimeline] = useState(true)
   const view = useProjection('taskline')
   // Opening the panel is a read: it also lets the host mark a forked session's
   // inherited tasks before its first turn.
@@ -48,6 +50,13 @@ export function Panel({ useProjection, request, requestTask, sessionId, t }) {
   requestRef.current = request
   useEffect(() => {
     requestRef.current('read', {}).catch(() => { })
+  }, [])
+  useEffect(() => {
+    // One degraded-mode probe per mount: the read's answer tells whether the
+    // Timeline service is up (RPC failure keeps the quiet default).
+    requestRef.current('read', {}).then((response) => {
+      if (response?.ok === true) setTimeline(response.value?.timeline !== false)
+    }).catch(() => { })
   }, [])
   useEffect(() => {
     if (sessionId === undefined) return
@@ -127,7 +136,7 @@ export function Panel({ useProjection, request, requestTask, sessionId, t }) {
           ) : detail ? (
             <Details key={`detail-${selected.id}`} task={selected} folds={folds} requests={requests} request={request} requestTask={requestTask} onBack={() => { setSelectedId(null); setError('') }} onError={setError} t={t} />
           ) : (
-            <TaskTree tasks={tasks} folds={folds} requests={requests} selectedId={selectedId} onSelect={setSelectedId} query={query} t={t} />
+              <TaskTree tasks={tasks} folds={folds} requests={requests} selectedId={selectedId} onSelect={setSelectedId} query={query} timeline={timeline} t={t} />
           )}
         </Boundary>
     </div>

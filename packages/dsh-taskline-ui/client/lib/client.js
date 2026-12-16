@@ -82,6 +82,7 @@ var en = {
   "tree.tryAnother": "Try another keyword",
   "tree.empty": "No tasks in this session yet",
   "tree.emptyHint": "Before multi-step work, have the model create a task with task_tasks",
+  "tree.timelineAbsent": "Timeline is not enabled \u2014 task attribution is unavailable, folding still works.",
   "tree.noActive": "No task in progress",
   "tree.noActiveHint": "Before the next multi-step work, have the model create a task with task_tasks",
   "tree.groupDone": "Done",
@@ -258,6 +259,8 @@ var en = {
   "settings.tasks": "Tasks",
   "settings.maxDepth": "Nesting depth (0 = none)",
   "settings.everyTurn": "Inject the task state at every turn (off: only when the session opens or the state changes)",
+  "settings.taskGuard": "Reject timeline_tasks calls that would break attribution (two active tasks, pending straight to done, born done)",
+  "settings.autoTimeline": "Enable the Timeline plugin on first start (once; your later choice is kept)",
   "settings.notWritable": "Settings are not writable",
   "settings.saved": "Saved",
   "settings.saveFailed": "Save failed: {reason}",
@@ -308,6 +311,7 @@ var zh = {
   "tree.tryAnother": "\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5",
   "tree.empty": "\u5F53\u524D\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u4EFB\u52A1",
   "tree.emptyHint": "\u5F00\u59CB\u591A\u6B65\u5DE5\u4F5C\u524D\uFF0C\u8BA9\u6A21\u578B\u7528 task_tasks \u5EFA\u4E00\u4E2A\u4EFB\u52A1",
+  "tree.timelineAbsent": "Timeline \u672A\u542F\u7528\u2014\u2014\u4EFB\u52A1\u5F52\u5C5E\u4E0D\u53EF\u7528\uFF0C\u6298\u53E0\u7167\u5E38\u53EF\u7528\u3002",
   "tree.noActive": "\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u4EFB\u52A1",
   "tree.noActiveHint": "\u5F00\u59CB\u65B0\u7684\u591A\u6B65\u5DE5\u4F5C\u524D\uFF0C\u8BA9\u6A21\u578B\u7528 task_tasks \u5EFA\u4E00\u4E2A\u4EFB\u52A1",
   "tree.groupDone": "\u5DF2\u5B8C\u6210",
@@ -484,6 +488,8 @@ var zh = {
   "settings.tasks": "\u4EFB\u52A1",
   "settings.maxDepth": "\u5D4C\u5957\u5C42\u6570\uFF080 = \u4E0D\u5D4C\u5957\uFF09",
   "settings.everyTurn": "\u6BCF\u8F6E\u5F00\u5934\u90FD\u6CE8\u5165\u4EFB\u52A1\u72B6\u6001\uFF08\u5173\u95ED\u65F6\u53EA\u5728\u4F1A\u8BDD\u5F00\u5934\u548C\u4EFB\u52A1\u72B6\u6001\u53D8\u5316\u65F6\u6CE8\u5165\uFF09",
+  "settings.taskGuard": "\u62D2\u7EDD\u4F1A\u7834\u574F\u5F52\u5C5E\u7684 timeline_tasks \u8C03\u7528\uFF08\u4E24\u4E2A\u4EFB\u52A1\u540C\u65F6\u8FDB\u884C\u3001\u5F85\u5F00\u59CB\u76F4\u63A5\u5B8C\u6210\u3001\u65B0\u4EFB\u52A1\u5E26\u5B8C\u6210\uFF09",
+  "settings.autoTimeline": "\u9996\u6B21\u542F\u52A8\u65F6\u542F\u7528 Timeline \u63D2\u4EF6\uFF08\u53EA\u8BD5\u4E00\u6B21\uFF1B\u4E4B\u540E\u4EE5\u4F60\u7684\u9009\u62E9\u4E3A\u51C6\uFF09",
   "settings.notWritable": "\u914D\u7F6E\u4E0D\u53EF\u5199",
   "settings.saved": "\u5DF2\u4FDD\u5B58",
   "settings.saveFailed": "\u4FDD\u5B58\u5931\u8D25 {reason}",
@@ -1171,7 +1177,7 @@ function StatusGroup({ title, items, render, tone, filtering, t }) {
     ] }) : null
   ] });
 }
-function TaskTree({ tasks: allTasks, folds, requests = [], selectedId, onSelect, query = "", t }) {
+function TaskTree({ tasks: allTasks, folds, requests = [], selectedId, onSelect, query = "", timeline = true, t }) {
   const waitingOf = new Map(requests.filter((request) => request.outcome === "pending").map((request) => [request.id, request]));
   const [collapsed, setCollapsed] = (0, import_react5.useState)(() => /* @__PURE__ */ new Set());
   const needle = query.trim().toLowerCase();
@@ -1288,6 +1294,7 @@ function TaskTree({ tasks: allTasks, folds, requests = [], selectedId, onSelect,
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: totals.tokens > 0 ? `${formatTokens(totals.tokens)} \u2192 ${formatTokens(totals.after)} tokens` : t("overview.noFolds") })
       ] })
     ] }),
+    timeline ? null : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "taskline-muted", role: "note", children: t("tree.timelineAbsent") }),
     filtering && allRoots.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "taskline-empty", children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: t("tree.noMatch") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "taskline-muted", children: t("tree.tryAnother") })
@@ -1328,11 +1335,18 @@ function Panel({ useProjection, request, requestTask, sessionId, t }) {
   const [selectedId, setSelectedId] = (0, import_react6.useState)(null);
   const [error, setError] = (0, import_react6.useState)("");
   const [query, setQuery] = (0, import_react6.useState)("");
+  const [timeline, setTimeline] = (0, import_react6.useState)(true);
   const view = useProjection("taskline");
   const requestRef = (0, import_react6.useRef)(request);
   requestRef.current = request;
   (0, import_react6.useEffect)(() => {
     requestRef.current("read", {}).catch(() => {
+    });
+  }, []);
+  (0, import_react6.useEffect)(() => {
+    requestRef.current("read", {}).then((response) => {
+      if (response?.ok === true) setTimeline(response.value?.timeline !== false);
+    }).catch(() => {
     });
   }, []);
   (0, import_react6.useEffect)(() => {
@@ -1417,7 +1431,7 @@ function Panel({ useProjection, request, requestTask, sessionId, t }) {
     /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Boundary, { t, resetKey: `${tab}-${selectedId ?? ""}-${query}`, children: tab === "folds" ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Folds, { folds, recalls, prunes, tasks, ledger, query, t }) : detail ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Details, { task: selected, folds, requests, request, requestTask, onBack: () => {
       setSelectedId(null);
       setError("");
-    }, onError: setError, t }, `detail-${selected.id}`) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(TaskTree, { tasks, folds, requests, selectedId, onSelect: setSelectedId, query, t }) })
+    }, onError: setError, t }, `detail-${selected.id}`) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(TaskTree, { tasks, folds, requests, selectedId, onSelect: setSelectedId, query, timeline, t }) })
   ] });
 }
 
@@ -1509,7 +1523,9 @@ var SECTIONS = [
     id: "tasks",
     fields: [
       { key: "maxDepth", path: ["nesting", "maxDepth"], kind: "number", min: 0, max: 5, step: 1, fallback: 2 },
-      { key: "everyTurn", path: ["state", "everyTurn"], kind: "switch", fallback: false }
+      { key: "everyTurn", path: ["state", "everyTurn"], kind: "switch", fallback: false },
+      { key: "taskGuard", path: ["tasks", "guard"], kind: "switch", fallback: true },
+      { key: "autoTimeline", path: ["tasks", "autoEnableTimeline"], kind: "switch", fallback: true }
     ]
   }
 ];

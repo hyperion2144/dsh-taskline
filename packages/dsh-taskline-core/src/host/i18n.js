@@ -102,22 +102,30 @@ const en = {
     prunedTitle: 'Pruned tool result',
     ccrTitle: 'Stored tool result',
   },
-  tracking: `## Task tracking and context folding with taskline
+  tracking: `## Context folding with taskline
 
-Tasks are the unit of attribution: every message belongs to the task that was open when it was written, and folding respects that. The task tools are task_tree, task_tasks and task_read.
+Tasks are the unit of attribution: every message belongs to the task that was open when it was written, and folding respects that.
 
-Create a task with task_tasks BEFORE the substantive work whenever a turn needs two or more tool calls, or the work spans more than one turn or one deliverable. Put that call in the same message as the first calls of the work (parallel tool calls): a task call in a message of its own costs one more request of the whole context, and so does a closing call — close the task together with another call whenever one is due. Several deliverables in one request are several tasks, not one: plan them (see below) and start them one after another. One root task is STARTED at a time; subtasks go under it (parentTaskId). Update the task at checkpoints.
+Folding follows growth: once a step's worth of consumed content is foldable, a taskline nudge names the units it recommends — the most recently consumed ones, about one step. Fold them in your next step, together with that step's other calls (a step spent on compress alone costs one more request of the whole context), with one compress({ units: [{ unitId, summary }] }) call; leave the older units where they are unless you need them folded. You may fold less, or refuse, when the current step still needs the content. Write each summary to the summary spec below. Your summaries keep more than the engine's; units you leave unanswered are folded by the engine after the configured turns, with a worse summary.
+`,
+  timelineDiscipline: `## Task discipline with Timeline
 
-To plan ahead, create upcoming root tasks (or a task with its subtasks) with status "pending", several in one call: a planned task is created but not started, does not block other roots, and its span begins only when it starts. Start a planned task with task_tasks { id, status: "active" } when you actually begin it — only after the started root is closed, so tasks never overlap.
+The task list itself lives in the Timeline plugin (timeline_tree, timeline_tasks, timeline_pull); taskline derives attribution, folding and recall from it. Timeline's own guidance covers building and structuring the plan; this section carries the order Timeline does not enforce, and the taskline guard rejects a call that breaks it. One active task at a time — it is the unit the fold names — and separate start and finish updates:
 
-Plan on these occasions: (1) the user asks for several deliverables at once ("update the code, then reinstall", "paste all of A, B, C and D") — one planned root task per deliverable, started one after another, each with its own span, never all lumped into the task at hand; (2) the work has to stop and wait — a restart, the user's input, an upstream fix — the follow-up steps become planned tasks, the injection keeps listing them, start them when you resume; (3) the started root is blocked or paused: it still holds the only started slot, so when other work is to be done meanwhile, close it with the blocking reason in its note, plan the remaining steps, and reopen it when the dependency clears (a reopen starts a new segment); (4) a plan is dropped: retire it in the same call, children before parents — planned tasks never close on their own; (5) which to use: deliverables that follow each other are sibling planned root tasks, the breakdown of one deliverable is subtasks.
-
-Close the task with task_tasks in the same turn its work is done — nothing closes tasks for you — and write the close note in the same patch: what was done, what was decided, what is still open. The note is the task's permanent conclusion: it is read in the task list, injected on change, and used as the conclusions draft when you write the summary. If conversation about one piece of work sits unattributed, claim it as a task: with fromSeq AND toSeq (born closed), or with fromSeq alone to keep working in it — a live claim starts at once and takes the started slot, so its start must precede every started task. Seq coordinates live ONLY in tool returns — the messages themselves carry no numbers, and a seq is never guessed. To locate anything or pick a boundary, read task_read({ unitId }): the step list gives every message's seq, an excerpt, and canCut (whether a split may end there), and the answer's boundaries list holds the seqs you may copy directly into splits and claims; to claim or divide a run of unattributed conversation, read it first with task_read({ unitId: "gap-<seq>" }). A task the user paused is not to be advanced (no work on it, no new subtasks) until the user resumes it; a blocked task is waiting on a dependency — keep the blocking reason in its note and advance it only when the dependency clears or the user says to continue. Closing does not fold: finished tasks stay in full until the context is under pressure, so small tasks do not each cost a summary. Folding follows growth: once a step's worth of consumed content is foldable, a taskline nudge names the units it recommends — the most recently consumed ones, about one step. Fold them in your next step, together with that step's other calls (a step spent on compress alone costs one more request of the whole context), with one compress({ units: [{ unitId, summary }] }) call; leave the older units where they are unless you need them folded. You may fold less, or refuse, when the current step still needs the content. Write each summary to the summary spec below. Your summaries keep more than the engine's; units you leave unanswered are folded by the engine after the configured turns, with a worse summary.
-
+- Start work on a task by setting it active with timeline_tasks. Keep exactly ONE task active at a time.
+- Before switching to another task, set the current one paused; resume it the same way when you come back.
+- Set a finished task done in the same turn its work ends — nothing marks tasks done for you — and write the note in the same call: what was done, what was decided, what is still open. The note is the task's permanent conclusion: it is read in the task list, injected on change, and used as the conclusions draft when you write the summary.
+- One call changes one task's state. Never batch several tasks to done in one call — such a batch is exactly what folding cannot untangle.
+- Retirement needs no prior start: dropping a plan retires its tasks (subtree: true takes a whole branch), children before parents.
 `,
   // The self-heal rule for a rewound conversation; appended to the section text.
   ghostTask:
-    'The injected state lists only tasks whose turns are still in the context. If it lists a started task you have no memory of (the conversation was rewound), retire it with task_tasks (status "retired") and start the work again.',
+    'The injected plan lists only tasks whose turns are still in the context. If it lists an active task you have no memory of (the conversation was rewound), retire it with timeline_tasks (status "retired") and start the work again.',
+  guard: {
+    multipleActive: 'Only one task may be active at a time: this call would leave {ids} all active. Finish or pause all but one first.',
+    unstartedDone: 'Task {ids} has never started and cannot jump from pending to done. Set it active first, do the work, then mark it done. (Retiring a dropped plan is allowed without starting.)',
+    bornDone: 'A new task ({ids}) cannot be created as done. Create it pending, then start and finish it in separate updates.',
+  },
   trackingTail: `Use task_read to see the tree, the units that can be folded right now (each with an excerpt of its first message), and the fold, recall and nudge records. recall returns the original text of a folded unit as its result; it never restores or replaces anything.
 
 When to recall: a summary lacks a detail you need to continue (an exact command, a path, an error text); the user asks about folded content; you are about to repeat an action done before and want to confirm how it went; a summary and the current state disagree.
@@ -149,9 +157,12 @@ Tool calls are searched by their arguments and tool results by their output; the
     changesHeading: 'Changes the user made from the sidebar since the last injection (act on them):',
     started: 'Started taskline tasks:',
     planned: 'Planned, not started:',
+    discipline: 'Taskline discipline: {count} tasks are active at once ({ids}); their spans overlap, so folding cannot attribute them separately. Finish or pause all but one.',
     plannedHint: 'Start a planned task with task_tasks { id, status: "active" } when you begin it, only after the started root is closed.',
     closing:
       'Close a task with task_tasks when its work is done; never leave finished work open. Nothing else closes tasks for you. Fold only when a taskline nudge lists units.',
+    closingTimeline:
+      'Set a finished task done with timeline_tasks in the same turn its work ends (the note travels in the same call); nothing else closes tasks for you. Fold only when a taskline nudge lists units.',
     noTasksLegacy:
       'Taskline: this session has no task records yet; the conversation before this turn is unattributed history that can be folded (see task_read).',
     noTasks: 'Taskline: no tasks in this session yet.',
@@ -162,6 +173,7 @@ Tool calls are searched by their arguments and tool results by their output; the
     noOpenTaskLegacy:
       'Taskline: this session has no task records yet; the conversation before this turn is unattributed history that can be folded (see task_read). Create a task with task_tasks before new multi-step work.',
     createHint: 'Before substantive multi-step work, create a task with task_tasks (one open root task at a time; subtasks go under it).',
+    timelineAbsent: 'Timeline is not enabled: task attribution is off and every conversation is an unattributed gap; folding still works. The task rules below do not apply.',
   },
   change: {
     created: '+ {task} created',
@@ -255,21 +267,29 @@ const zh = {
 怎么搜：recall({ unitId, query }) 只返回命中的段落。query 用有区分度的原样标识符——seq、文件:行、哈希、报错原文。多个词是「或」，越多越宽；命中的不同词数多的段在前、其次命中数，模型自己的话和工具调用参数排在工具输出之前，所以要细化就换更稀有的词，而不是加词。一次最多 8 段，宁可多搜几次，不要整单元取回（超过 recall.maxTokens 也会被拒绝）。不知道单元在哪时，recall({ query }) 不带 unitId 会搜所有已折叠单元，按命中的词数排序、每页 8 个（用 offset 翻页），返回命中的 unitId 和段落，不取回任何单元。
 
 工具调用按参数搜、工具结果按输出搜；每步注入的状态文本不在语料里。摘要规格要求标识词原样保留，原因之一就是它是取回的索引。`,
-  tracking: `## 用 taskline 跟踪任务与折叠上下文
+  tracking: `## 用 taskline 折叠上下文
 
-任务是归属的单位：每条消息都属于写下它时处于进行中的任务，折叠也遵守这一点。任务工具是 task_tree、task_tasks 和 task_read。
+任务是归属的单位：每条消息都属于写下它时处于进行中的任务，折叠也遵守这一点。
 
-只要一轮需要两次以上工具调用，或工作跨多轮 / 多个交付物，就在实质性工作之前用 task_tasks 建任务，并把这个调用和这一轮最先的几个工具调用放在同一条消息里（并行调用）——单独为建任务发一条消息，会多付一次整段上下文的费用；关闭任务同理，能和别的调用同一条消息就放一起。一次请求里的多个交付物是多个任务，不是一个：按下面的规则规划，逐个启动。同一时间只有一个根任务处于「已开始」；子任务挂在它下面（parentTaskId）。在检查点更新任务。
+折叠跟着增量走：攒够一步时，taskline 提示会列出它建议的单元——最近消费的那几个，约一步的量。在你的下一步里把它们和那一步的其它调用放在一起折（单独为 compress 停一步，会多付一次整段上下文），用一次 compress({ units: [{ unitId, summary }] })；更旧的单元留在原处，除非你需要它们被折叠。当前步骤还要用这些内容时，可以少折或拒绝。摘要按下面的摘要规格写。你的摘要比引擎的好；多轮未处理的单元会被引擎折叠，摘要会更差。
+`,
+  timelineDiscipline: `## 用 Timeline 维护任务的纪律
 
-要提前规划，可以一次创建多个 status "pending" 的根任务（或一个任务带多个子任务）：规划中的任务已创建、未开始，不阻塞其它根任务，它的区间从开始时才算。真正开工时用 task_tasks { id, status: "active" } 开始它——必须在当前已开始的根任务关闭之后，任务之间不重叠。
+任务列表本身由 Timeline 插件维护（timeline_tree、timeline_tasks、timeline_pull）；taskline 从中推导归属、折叠和取回。Timeline 自己的指引负责建树与拆分；这一节写的是 Timeline 没有规定的顺序，违反规则的调用会被 taskline 的守卫拒绝。同一时间只有一个任务处于进行中——它就是折叠命名的单元——并且开始和完成分开更新：
 
-遇到这些情况就规划：（1）用户一次点了多个交付物（「更新代码，然后重装」「ABCD 都贴」）——每个交付物一个规划根任务，逐个启动，各有自己的归属区间，不要全塞进手头这一个任务；（2）工作要停下来等——重启、等用户输入、等上游修复——把后续步骤建成规划任务，注入会一直列着，恢复时再启动；（3）已开始的根任务受阻或被暂停：它仍占着唯一的已开始名额，期间有别的工作要做就关闭它、把阻塞原因留在备注，后续步骤建成规划任务，依赖解除后重开（重开会从重开点开新段）；（4）计划作废：在同一次调用里退役，先子后父——规划任务不会自动关闭；（5）怎么选：先后进行的交付物用同级规划根任务，同一个交付物的拆解用子任务。
-
-任务做完的当轮就用 task_tasks 关闭——不会有别人替你关——并在同一个 patch 里写关闭备注：做了什么、定了什么、还剩什么。备注是任务的永久结论：任务列表里直接可读，变化时注入，也是你写摘要时「结论与决策」一段的底稿。对话里有一段没归属但明显属于某项工作的内容时，把它认领成任务：带 fromSeq 和 toSeq（出生即关闭），或只带 fromSeq 继续在里面工作——认领为进行中会立刻占住唯一开始名额，所以它的起点必须早于所有已开始任务。序号坐标只存在于工具返回里——消息文本本身没有编号，也不许猜：要定位内容或选边界，读 task_read({ unitId })，步骤清单给出每条消息的 seq、摘录和 canCut（该处能否作为切点），返回顶部的 boundaries 列表列出可直接复制的合法终点；认领或拆分段落之前，先用 task_read({ unitId: "gap-<seq>" }) 把它读一遍。用户暂停的任务不推进（不做它的工作、不建子任务），等用户继续；受阻的任务在等依赖——把阻塞原因写在 note 里，依赖解除或用户说继续再推进。关闭不等于折叠：完成的任务保持原文，直到可折叠的已消费内容攒够一步，小任务不会各花一份摘要。折叠跟着增量走：攒够一步时，taskline 提示会列出它建议的单元——最近消费的那几个，约一步的量。在你的下一步里把它们和那一步的其它调用放在一起折（单独为 compress 停一步，会多付一次整段上下文），用一次 compress({ units: [{ unitId, summary }] })；更旧的单元留在原处，除非你需要它们被折叠。当前步骤还要用这些内容时，可以少折或拒绝。摘要按下面的摘要规格写。你的摘要比引擎的好；多轮未处理的单元会被引擎折叠，摘要会更差。
-
+- 开始做一项任务时，用 timeline_tasks 把它设为 active。同一时间只保持一个任务处于 active。
+- 切换到另一项任务之前，先把当前任务设为 paused；回来时同样方式恢复。
+- 任务做完的当轮就把它设为 done——不会有别人替你打勾——并在同一次调用里写 note：做了什么、定了什么、还剩什么。备注是任务的永久结论：任务列表里直接可读，变化时注入，也是你写摘要时「结论与决策」一段的底稿。
+- 一次调用只改变一个任务的状态。绝不在一次调用里把多个任务设为完成——那样的批量正是折叠无法理清的。
+- 退役不需要先经过进行中：作废计划时直接退役它的任务（subtree: true 连带整棵子树），先子后父。
 `,
   ghostTask:
-    '注入的状态只列上下文里仍然存在的轮次产生的任务。如果列出的已开始任务你在上下文里毫无印象（对话被回退过），用 task_tasks 把它终止（status "retired"）后重新开始。',
+    '注入的计划只列上下文里仍然存在的轮次产生的任务。如果列出的 active 任务你在上下文里毫无印象（对话被回退过），用 timeline_tasks 把它退役（status "retired"）后重新开始。',
+  guard: {
+    multipleActive: '同一时间只能有一个任务处于进行中：这次调用会让 {ids} 同时 active。先把其余的设为 paused 或 done。',
+    unstartedDone: '任务 {ids} 从未开始，不能从待开始直接变成完成。先设为 active，做完后再设为 done。（作废计划可以直接退役，不受此限制。）',
+    bornDone: '新任务（{ids}）不能以完成状态创建。先以待开始创建，再按开始和完成两步更新。',
+  },
   summarySpec: {
     long: `摘要规格（每份摘要都是被折叠区间唯一的记录；写给几个月后只看这段文字、没有原文的读者）：
 - 首行：命名该单元的标题。然后四段，每段都是密集要点：
@@ -292,9 +312,11 @@ const zh = {
     requests: '用户的任务控制请求，请在下一个安全节点处理（任务状态变了之后就不再列出）：',
     changesHeading: '用户在侧边栏做的改动（自上次注入以来，照此执行）：',
     started: '进行中的任务：',
+    discipline: '任务纪律：有 {count} 个任务同时处于进行中（{ids}）；它们的区间重叠，折叠无法分别归属。先完成或暂停其余任务。',
     planned: '已规划、未开始：',
     plannedHint: '真正开工时用 task_tasks { id, status: "active" } 开始，必须在当前已开始的根任务关闭之后。',
     closing: '任务做完就用 task_tasks 关闭，不要留着已完成的工作；别的都不会替你关。只在 taskline 提示列出单元时折叠。',
+    closingTimeline: '任务做完的当轮就用 timeline_tasks 把它设为 done（note 在同一次调用里写）；别的都不会替你关任务。只在 taskline 提示列出单元时折叠。',
     noTasksLegacy: 'Taskline：本会话还没有任务记录；这一轮之前的对话是未归属的历史，可以折叠（见 task_read）。',
     noTasks: 'Taskline：本会话还没有任务。',
     legacyHint: '实质性多步工作开始前，用 task_tasks 建一个任务（同一时间一个 open 根任务，子任务挂在它下面）。',
@@ -302,6 +324,7 @@ const zh = {
     noOpenTask: 'Taskline：当前没有 open 任务。新的多步工作开始前，用 task_tasks 建一个。',
     noOpenTaskLegacy: 'Taskline：本会话还没有任务记录；这一轮之前的对话是未归属的历史，可以折叠（见 task_read）。新的多步工作开始前，用 task_tasks 建一个任务。',
     createHint: '实质性多步工作开始前，用 task_tasks 建一个任务（同一时间一个 open 根任务，子任务挂在它下面）。',
+    timelineAbsent: 'Timeline 未启用：任务归属不可用，对话按未归属间隙记录，折叠照常可用；下面的任务规则不适用。'
   },
   change: {
     created: '+ {task} 新建',
@@ -355,6 +378,15 @@ const zh = {
 }
 
 export const dictionaries = { en, zh }
+/** The standing instructions in the current language: the folding rhythm, the
+ * Timeline discipline when Timeline is present, the shared summary spec, how to
+ * read and recall. `timeline` is false while the Timeline plugin is absent —
+ * the discipline names its tools and is not injected at all. */
+export function trackingInstructions(preference, { timeline = false } = {}) {
+  const t = texts(preference)
+  const discipline = timeline ? `\n${t.timelineDiscipline}\n${t.ghostTask}` : ''
+  return `${t.tracking}${discipline}\n${t.summarySpec.long}\n\n${t.trackingTail}`
+}
 
 /** The host texts in the current language. */
 export function texts(preference) {

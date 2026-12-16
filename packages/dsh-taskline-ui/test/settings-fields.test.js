@@ -20,7 +20,7 @@ const PATHS = [
   ['compress', 'absorb', 'enabled'], ['compress', 'absorb', 'minToolTokens'], ['compress', 'absorb', 'contextThresholdPct'],
   ['compress', 'nudgeModelDecided'], ['compress', 'nudgeDecisionMaxTokens'], ['compress', 'requireNudge'], ['compress', 'postComPressTail'], ['compress', 'blockOps'],
   ['fold', 'maxBatchTokens'], ['fold', 'engineFillsGaps'],
-  ['recall', 'maxTokens'], ['nesting', 'maxDepth'], ['state', 'everyTurn'],
+  ['recall', 'maxTokens'], ['nesting', 'maxDepth'], ['state', 'everyTurn'], ['tasks', 'guard'], ['tasks', 'autoEnableTimeline'],
 ]
 
 test('the table carries exactly the settings paths the panel always wrote, once each', () => {

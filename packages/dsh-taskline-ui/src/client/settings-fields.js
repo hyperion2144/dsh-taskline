@@ -88,6 +88,8 @@ export const SECTIONS = [
     fields: [
       { key: 'maxDepth', path: ['nesting', 'maxDepth'], kind: 'number', min: 0, max: 5, step: 1, fallback: 2 },
       { key: 'everyTurn', path: ['state', 'everyTurn'], kind: 'switch', fallback: false },
+      { key: 'taskGuard', path: ['tasks', 'guard'], kind: 'switch', fallback: true },
+      { key: 'autoTimeline', path: ['tasks', 'autoEnableTimeline'], kind: 'switch', fallback: true },
     ],
   },
 ]

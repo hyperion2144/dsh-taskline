@@ -16,6 +16,9 @@ import { judgeEvents, judgeRecords, surfaceOf } from './model/surface.js'
 import { RELEASE_TYPE, TASK_EVENT_TYPE, validateEvent } from './model/index.js'
 
 import { foldTaskEvents } from './model/fold.js'
+import { foldStateOf } from './model/fold.js'
+import { timelineTasksOf } from './timeline/index.js'
+import { timelineLogOf } from './timeline/records.js'
 // The agent hands out session views; appendPluginRecord commits through a
 // private method of the host's Session class, so the host instance is resolved
 // through the sessions service when available.
@@ -37,6 +40,10 @@ let recordReader = pluginRecordOf ?? builtinRecordReader
 /** Read records with the host's reader (or a test's); null returns to the built-in rule. */
 export function setRecordReader(reader) {
   recordReader = typeof reader === 'function' ? reader : builtinRecordReader
+}
+/** The active reader (host's or injected): the Timeline adapter reads through the same rule. */
+export function recordReaderOf() {
+  return recordReader
 }
 
 // The surface model is folded from the whole log once per log revision.
@@ -100,13 +107,41 @@ export function readEvents(session) {
 // session and drop it as soon as a new record lands (the last seq changes).
 const trees = new WeakMap()
 
+/** Highest root number already in use by taskline's own records; timeline ids continue past it. */
+function maxRootOf(tree) {
+  let max = 0
+  for (const id of tree.order) {
+    if (tree.tasks.get(id)?.parentTaskId !== null) continue
+    const match = /^t-(\d+)/.exec(id)
+    if (match !== null) max = Math.max(max, Number(match[1]))
+  }
+  return max
+}
+
 export function buildTree(session) {
   const events = readEvents(session)
-  const version = events.length === 0 ? 0 : Number(events[events.length - 1].seq) || events.length
+  // The version also moves when Timeline records land: their count changes
+  // even while no taskline event does.
+  const lastSeq = events.length === 0 ? 0 : Number(events[events.length - 1].seq) || events.length
+  const version = `${lastSeq}|${timelineLogOf(session).records.length}`
   const cached = trees.get(session)
   if (cached !== undefined && cached.version === version) return cached.tree
-  let tree = foldTaskEvents(events, { surface: surfaceFor(session) })
+  const surface = surfaceFor(session)
+  let tree = foldTaskEvents(events, { surface })
   if (tree.tasks.size === 0 && events.length > 0) tree = foldTaskEvents(events)
+  // Timeline is the task source when it has records (0.3.0): merge its derived
+  // tree beside the engine's own records so folds, recalls and nudges keep
+  // landing on their units. Sessions without any Timeline record are untouched.
+  const derived = timelineTasksOf(session, { baseRoot: maxRootOf(tree) })
+  if (derived !== null) {
+    for (const [id, task] of derived.tasks) {
+      if (tree.tasks.has(id)) continue
+      task.foldState = foldStateOf(task, surface, tree.replaced)
+      tree.tasks.set(id, task)
+      tree.order.push(id)
+    }
+    if (derived.openRootId !== null) tree.openRootId = derived.openRootId
+  }
   trees.set(session, { version, tree })
   return tree
 }

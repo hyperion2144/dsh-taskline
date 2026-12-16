@@ -43,7 +43,7 @@ export function handleTasklineRpc(deps) {
       deps.markFork?.(session)
       switch (method) {
         case 'read':
-          return { ok: true, value: { tasks: taskSummary(tree()).tasks, openRootId: tree().openRootId, pressure: await deps.pressureOf(session) } }
+          return { ok: true, value: { tasks: taskSummary(tree()).tasks, openRootId: tree().openRootId, pressure: await deps.pressureOf(session), timeline: deps.timelinePresent?.() !== false } }
         case 'patch': {
           const events = planPatches(tree(), payload?.patches ?? [], {
             atSeq: session.seq,

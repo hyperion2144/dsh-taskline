@@ -5,7 +5,7 @@
  */
 import { isOpenStatus, isStartedStatus } from '../model/index.js'
 
-export function taskStateText(tree, { legacy = false, notes = [], hidden = [], t }) {
+export function taskStateText(tree, { legacy = false, notes = [], hidden = [], t, timeline = true }) {
   const tasks = tree.order.map((id) => tree.tasks.get(id))
   const open = tasks.filter((task) => isOpenStatus(task.status))
   const started = open.filter((task) => isStartedStatus(task.status))
@@ -21,9 +21,29 @@ export function taskStateText(tree, { legacy = false, notes = [], hidden = [], t
   const requestLines = waiting.length > 0
     ? [`${t.state.requests}\n${waiting.map((request) => `- ${request.id}: ${t.control.names[request.action] ?? request.action}`).join('\n')}`]
     : []
-  const changes = [...requestLines, ...(notes.length > 0
+  // The 0.3.0 discipline (ADR timeline): Timeline lets several leaves go active
+  // at once; when the derived tree still carries more than one, name them —
+  // their spans overlap, so folding cannot attribute them separately.
+  const activeLeaves = tasks.filter((task) => task.status === 'active' && !tasks.some((other) => other.parent === task.id))
+  const discipline = activeLeaves.length >= 2
+    ? [t.state.discipline.replaceAll('{count}', String(activeLeaves.length)).replaceAll('{ids}', activeLeaves.map((task) => task.id).join(', '))]
+    : []
+  // Degraded mode (ADR timeline §6.6): without the Timeline service the tree
+  // holds no derived tasks, so every conversation is a gap. Said once per
+  // state text so the model knows why the task rules below do not apply.
+  const degraded = timeline ? [] : [t.state.timelineAbsent]
+  const changes = [...degraded, ...discipline, ...requestLines, ...(notes.length > 0
     ? [`${t.state.changesHeading}\n${notes.map((note) => `- ${note}`).join('\n')}`]
     : []), ...hiddenLines]
+  // With Timeline on, the plan snapshot Timeline injects already lists the
+  // tasks (ADR timeline §6.3 layer 2): this text only carries the violations,
+  // the pending user requests and the fold notes — never a task list, and
+  // never a task_tasks hint the Timeline mode has no tool for.
+  if (timeline) {
+    const lines = [...changes]
+    lines.push(t.state.closingTimeline)
+    return lines.join('\n')
+  }
   if (started.length > 0 || planned.length > 0) {
     const lines = [...changes]
     if (started.length > 0) lines.push(`${t.state.started}\n${started.map((task) => `- ${task.id}: ${task.title} [${task.status}]`).join('\n')}`)

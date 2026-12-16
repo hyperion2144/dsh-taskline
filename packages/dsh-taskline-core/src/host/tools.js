@@ -690,10 +690,13 @@ export function createTaskTools(deps) {
         foldsOmitted: Math.max(0, tree.folds.length - FOLDS_LIMIT),
         recalls: tree.recalls.slice(-5).map((recall) => ({ unitId: recall.unitId, query: recall.query, atSeq: recall.atSeq })),
         nudges: tree.nudges.slice(-3),
-        nudges: tree.nudges.slice(-3),
       }
     },
   }
 
-  return [taskTree, taskTasks, taskRead]
+  // 0.3.0 (ADR timeline §6.4): while the Timeline service answers, the task list
+  // lives in Timeline's tools (timeline_tree / timeline_tasks) and these two
+  // legacy taskline tools disappear — keeping both teaches the model two task
+  // systems and it mixes them. task_read (folding units) stays in both modes.
+  return deps.timeline?.() ? [taskRead] : [taskTree, taskTasks, taskRead]
 }

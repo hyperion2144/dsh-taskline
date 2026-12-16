@@ -11,24 +11,21 @@ import { estimateTokens } from '../recall/index.js'
 import { appendEvent, buildTree, readEvents, readUndoneFolds, setSessionResolver, surfaceFor } from '../records.js'
 import { foldTaskEvents } from '../model/index.js'
 import { describeSidebarChanges } from './changes.js'
-import { fill, onLocaleChange, publishLocale, setLocalePreference, texts } from './i18n.js'
+import { fill, onLocaleChange, publishLocale, setLocalePreference, texts, trackingInstructions } from './i18n.js'
 import { lastStateRow, stateRowDue, taskStateText } from './state-text.js'
 import { tasklineProjection } from '../projection/index.js'
-import { publishSettings, readSettings } from '../settings/index.js'
 import { measureCalibrated, readPressure, sessionPlan } from '../units/index.js'
 import { TASKLINE_CHANNEL, handleTasklineRpc } from './rpc.js'
 import { createTaskTools } from './tools.js'
+import { setTimelineLive } from '../timeline/index.js'
+import { ensureTimeline, timelinePresent } from './auto-enable.js'
+import { publishSettings, readSettings, resolveConfig } from '../settings/index.js'
+import { guardReason, guardViolations } from './timeline-guard.js'
 
 export const name = 'taskline-core'
 export const inject = ['tools', 'sessionProjections', 'loader', 'systemPrompt', 'agents']
 export { Config } from '../settings/index.js'
 
-/** Task state text injected before each step (open tasks, or the latest closed ones). */
-/** The standing instructions in the current language: tracking rules, the shared summary spec, how to read and recall. */
-export function trackingInstructions(preference) {
-  const t = texts(preference)
-  return `${t.tracking}\n${t.ghostTask}\n${t.summarySpec.long}\n\n${t.trackingTail}`
-}
 
 export function apply(ctx, config) {
   publishSettings(ctx.fiber?.entry?.options?.config ?? config)
@@ -45,8 +42,50 @@ export function apply(ctx, config) {
   }
   if (typeof ctx.systemPrompt?.section === 'function') {
     // Re-evaluated per request, so a language switch reaches the next turn.
-    ctx.systemPrompt.section({ name: 'taskline:tracking', order: 110, interpolate: false, text: () => trackingInstructions(localePreference()) })
+    ctx.systemPrompt.section({
+      name: 'taskline:tracking', order: 110, interpolate: false, text: () => {
+        // The discipline section names tools only Timeline provides: while the
+        // Timeline plugin is absent, the folding and recall instructions stand
+        // on their own and the rules are not injected at all (ADR timeline).
+        const present = timelinePresent(ctx)
+        return trackingInstructions(localePreference(), { timeline: present })
+      },
+    })
   }
+  // The adapter's abandoned-tree rule keys off the same probe: while Timeline
+  // runs, its active tasks stay open however quiet the snapshots get.
+  setTimelineLive(() => {
+    return timelinePresent(ctx)
+  })
+  // The timeline discipline guard (ADR timeline): Timeline has no one-in-progress
+  // rule, taskline adds it over the same hook Timeline uses to mask todo_write.
+  // Silent when Timeline is absent (nothing to guard) or the setting is off.
+  ctx.tools.guard?.((exec) => {
+    if (exec?.name !== 'timeline_tasks' || resolveConfig(config).tasks.guard !== true) return undefined
+    const timeline = ctx.get('timeline')
+    if (!timelinePresent(ctx)) return undefined
+    const agent = exec.agent
+    if (agent === undefined || agent?.session === undefined) return undefined
+    let tree
+    try {
+      const state = timeline.stateOf(agent.session)
+      const trees = state?.view?.trees
+      if (!Array.isArray(trees)) return undefined
+      const treeId = exec.arguments?.tree ?? state.view.activeTreeId
+      tree = trees.find((item) => item?.id === treeId) ?? trees.find((item) => item?.id === state.view.activeTreeId)
+    } catch {
+      // A Timeline that cannot answer its state right now is not ours to block on.
+      return undefined
+    }
+    const patches = exec.arguments?.tasks
+    if (tree === undefined || !Array.isArray(patches) || patches.length === 0) return undefined
+    const violations = guardViolations(tree.tasks, patches)
+    if (violations.length === 0) return undefined
+    return {
+      reason: guardReason(violations, texts(localePreference()).guard),
+      info: { name: 'TasklineError', code: 'TASKLINE_TIMELINE_DISCIPLINE' },
+    }
+  })
   ctx.on('loader/volatile-update', () => {
     try {
       publishSettings(ctx.fiber?.entry?.options?.config ?? config)
@@ -185,6 +224,8 @@ export function apply(ctx, config) {
 
   const deps = {
     settingsOf: readSettings,
+    // The sidebar's degraded-mode line reads the same probe the prompt section uses.
+    timelinePresent: () => timelinePresent(ctx),
     planOf,
     pressureOf,
     markFork: ensureForkMarked,
@@ -228,7 +269,7 @@ export function apply(ctx, config) {
   let disposeTools = []
   const registerTools = () => {
     for (const dispose of disposeTools) { try { dispose() } catch { /* already gone */ } }
-    disposeTools = createTaskTools(deps).map((tool) => ctx.tools.register(tool))
+    disposeTools = createTaskTools({ ...deps, timeline: () => timelinePresent(ctx) }).map((tool) => ctx.tools.register(tool))
   }
   registerTools()
   ctx.effect(() => onLocaleChange(() => { registerTools() }), 'taskline: localized tools')
@@ -282,13 +323,16 @@ export function apply(ctx, config) {
       }
       const t = texts(localePreference())
       const hidden = readUndoneFolds(session)
-      const base = taskStateText(tree, { legacy, notes: [], hidden, t })
+      // Degraded mode is part of the base: with it in, the text stays stable
+      // across steps and the row is not re-injected on every turn (review #77).
+      const timeline = timelinePresent(ctx)
+      const base = taskStateText(tree, { legacy, notes: [], hidden, t, timeline })
       // What the model can still see: the last row on the surface carries its state
       // text without the notes; a row a fold took off the surface reads as none.
       const surface = surfaceFor(session).nodes
       const last = lastStateRow(session.snapshotEvents?.() ?? [], (seq) => surface.includes(seq))
       if (!stateRowDue({ opening: turnOpening(session), changed: base !== last?.base, notes: entry.notes, everyTurn: readSettings().state.everyTurn === true })) return decision
-      const text = taskStateText(tree, { legacy, notes: entry.notes, hidden, t })
+      const text = taskStateText(tree, { legacy, notes: entry.notes, hidden, t, timeline })
       entry.notes = []
       return {
         ...decision,
@@ -306,6 +350,21 @@ export function apply(ctx, config) {
     }
   }, { prepend: true })
 
+  // One-shot auto-enable of the Timeline bundle (ADR timeline §6.6). A timer
+  // callback has left any AsyncLocalStorage transaction context, so the
+  // plugin-manager call queues on the HMR queue instead of nesting into the
+  // startup merge's own transaction. Result only logged: availability is
+  // re-probed per use, an enabled-but-not-yet-loaded layer must not count as
+  // present, and a failed attempt just leaves degraded mode standing.
+  if (readSettings().tasks.autoEnableTimeline !== false) {
+    setTimeout(() => {
+      void ensureTimeline(ctx, {
+        attempted: readSettings().tasks.autoEnableTimeline !== true,
+        mark: () => ctx.get('settings')?.mutate('taskline', [{ op: 'set', path: ['tasks', 'autoEnableTimeline'], value: false }]),
+        log: (level, message) => ctx.logger?.[level]?.(message),
+      }).catch(() => { })
+    }, 0)
+  }
   ctx.provide('taskline', {
     treeOf,
     appendEvent,

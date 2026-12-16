@@ -79,7 +79,7 @@ function StatusGroup({ title, items, render, tone, filtering, t }) {
   )
 }
 
-export function TaskTree({ tasks: allTasks, folds, requests = [], selectedId, onSelect, query = '', t }) {
+export function TaskTree({ tasks: allTasks, folds, requests = [], selectedId, onSelect, query = '', timeline = true, t }) {
   // A pause or continue the user asked for and the model has not applied yet.
   const waitingOf = new Map(requests.filter((request) => request.outcome === 'pending').map((request) => [request.id, request]))
   const [collapsed, setCollapsed] = useState(() => new Set())
@@ -202,6 +202,7 @@ export function TaskTree({ tasks: allTasks, folds, requests = [], selectedId, on
           <span>{totals.tokens > 0 ? `${formatTokens(totals.tokens)} → ${formatTokens(totals.after)} tokens` : t('overview.noFolds')}</span>
         </div>
       </div>
+      {timeline ? null : <p className="taskline-muted" role="note">{t('tree.timelineAbsent')}</p>}
       {filtering && allRoots.length === 0 ? (
         <div className="taskline-empty">
           <p>{t('tree.noMatch')}</p>

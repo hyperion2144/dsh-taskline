@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { foldTaskEvents, requestable } from '../src/model/index.js'
 import { describeSidebarChanges } from '../src/host/changes.js'
 import { currentLanguage, fill, publishLocale } from '../src/host/i18n.js'
-import { texts } from '../src/host/i18n.js'
+import { texts, trackingInstructions } from '../src/host/i18n.js'
 import { lastStateRow, stateRowDue, taskStateText } from '../src/host/state-text.js'
 import { tasklineWire } from '../src/projection/view.js'
 import { REQUEST_WAIT_MS, planControl } from '../src/host/control.js'
@@ -33,39 +33,63 @@ test('sidebar changes are described with their from-state and only after `since`
   ])
 })
 
-test('the state text carries sidebar changes first and keeps the task lines', () => {
+test('the state text carries sidebar changes first; with Timeline on it lists no tasks', () => {
   const tree = foldTaskEvents([{ op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } }])
   const text = taskStateText(tree, { notes: ['~ t-1 「one」: status active → paused'], t: texts() })
   const lines = text.split('\n')
   assert.match(lines[0], /Changes the user made from the sidebar/)
   assert.equal(lines[1], '- ~ t-1 「one」: status active → paused')
-  assert.match(text, /Started taskline tasks:\n- t-1: one \[active\]/)
+  // Timeline's own plan snapshot lists the tasks (ADR timeline §6.3 layer 2):
+  // the state text carries only the changes, the closing rule and no tool hint
+  // for a tool the Timeline mode does not register.
+  assert.match(text, /timeline_tasks/)
+  assert.ok(!text.includes('task_tasks'), 'no legacy tool name leaks into the Timeline mode')
+  assert.ok(!/\[active\]/.test(text), 'no task list in the Timeline mode')
+  // The degraded mode keeps the full task list with the legacy hints.
+  const degraded = taskStateText(tree, { t: texts(), timeline: false })
+  assert.match(degraded, /Started taskline tasks:\n- t-1: one \[active\]/)
   // Without notes the text is unchanged from before, so the per-turn dedupe holds.
   assert.equal(taskStateText(tree, { t: texts() }), taskStateText(tree, { notes: [], t: texts() }))
   assert.ok(!taskStateText(tree, { t: texts() }).includes('sidebar'))
+})
+
+test('a degraded state text leads with the timeline-absent line and the base keeps it stable', () => {
+  const tree = foldTaskEvents([{ op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } }])
+  const degraded = taskStateText(tree, { t: texts(), timeline: false })
+  assert.match(degraded.split('\n')[0], /Timeline is not enabled/)
+  // The degraded line is part of the base text, so the per-turn dedupe holds
+  // and the row is not re-injected on every turn (review #77).
+  assert.equal(taskStateText(tree, { t: texts(), timeline: false }), taskStateText(tree, { notes: [], t: texts(), timeline: false }))
+  // The default keeps no degraded line.
+  assert.ok(!taskStateText(tree, { t: texts() }).includes('Timeline is not enabled'))
 })
 
 test('the system prompt states the summary spec once and points at it; no stale three-section wording', async () => {
   const { readFile } = await import('node:fs/promises')
   const source = await readFile(new URL('../src/host/index.js', import.meta.url), 'utf8')
   const source2 = await readFile(new URL('../src/host/i18n.js', import.meta.url), 'utf8')
-  assert.ok(source.includes('t.summarySpec.long'), 'the prompt interpolates the shared spec')
+  assert.ok(source2.includes('t.summarySpec.long'), 'the prompt interpolates the shared spec')
   assert.ok(source2.includes('Write each summary to the summary spec below.'))
   assert.ok(!source2.includes('用户要求 / 做了什么 / 结论与未完事项'), 'old three-section wording is gone')
   assert.ok(!/at least 50 characters/.test(source2), 'old length wording is gone')
 })
 
-test('the prompt says when to plan and when to recall, in both languages (review #46, #47)', () => {
+test('the prompt carries the Timeline discipline when Timeline is present, folding and recall always (review #46, #47)', () => {
   for (const language of ['en', 'zh']) {
     const t = texts(language)
-    const prompt = `${t.tracking}\n${t.ghostTask}\n${t.summarySpec.long}\n\n${t.trackingTail}`
-    assert.match(prompt, /several deliverables|多个交付物/)
-    assert.match(prompt, /restart|重启/)
-    assert.match(prompt, /reopen|重开/)
-    assert.match(prompt, /children before parents|先子后父/)
-    assert.match(prompt, /sibling planned root tasks|同级规划根任务/)
-    assert.match(prompt, /When to recall|何时取回/)
-    assert.match(prompt, /recall\(\{ query \}\) without unitId|recall\(\{ query \}\) 不带 unitId/)
+    // With Timeline: the discipline rules and the rewind self-heal ride along.
+    const withTimeline = trackingInstructions(language, { timeline: true })
+    assert.match(withTimeline, /ONE task active|只保持一个任务处于 active/)
+    assert.match(withTimeline, /set the current one paused|先把当前任务设为 paused/)
+    assert.match(withTimeline, /children before parents|先子后父/)
+    assert.match(withTimeline, /retire it with timeline_tasks|用 timeline_tasks 把它退役/)
+    assert.match(withTimeline, /When to recall|何时取回/)
+    assert.match(withTimeline, /recall\(\{ query \}\) without unitId|recall\(\{ query \}\) 不带 unitId/)
+    // Without Timeline: no discipline section at all — it names tools that do not exist.
+    const without = trackingInstructions(language)
+    assert.ok(!without.includes(t.timelineDiscipline), 'no discipline section without Timeline')
+    assert.ok(!without.includes(t.ghostTask), 'no ghost-task rule without Timeline')
+    assert.match(without, /When to recall|何时取回/)
     assert.match(t.tools.recall, /query alone|只带 query/)
   }
 })

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0]（未发布）
+
+### Added
+
+- Timeline 适配层：从 Timeline 写进会话日志的树记录推导出任务树（t- 编号、分段、状态与备注），折叠、取回与状态行原样消费推导结果；Timeline 不在运行时，断流任务的进行段在其最后一次被观察处闭合；没有 Timeline 记录的会话仍走原有任务记录。
+- Timeline 任务纪律约束层：系统提示词新增纪律节（同一时间只有一个任务进行中、切换先暂停、做完当轮设 done 并写 note、一次调用只改一个任务状态；Timeline 插件缺席时整节不注入），`timeline_tasks` 守卫拒绝破坏归属的调用（两个叶子同时进行、待开始直接完成、新任务带完成；退役不受限，组任务不算叶子），状态行在树上有多个进行中叶子时点名提醒；新增设置 `tasks.guard`、`tasks.autoEnableTimeline`。
+- Timeline 自动启用与降级：安装后首次启动经插件管理服务选中 `@deepseek-ai/dsh-timeline` 并把 `tasks.autoEnableTimeline` 落为 false（只试一次，用户之后关闭不再改写）；启动失败、宿主无该包或已试过时进入降级状态，状态行与侧边栏提示「Timeline 未启用」，对话按未归属间隙记录，折叠照常。
+
 ## [Unreleased]
 
 ### Added
