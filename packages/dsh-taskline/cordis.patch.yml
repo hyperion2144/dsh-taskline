@@ -12,18 +12,14 @@
       name: dsh-taskline-engine/host
     - id: taskline-engine
       name: dsh-taskline-engine
-    - id: taskline-bundle
-      name: dsh-taskline/bundle
-      group: true
-      config:
-        - id: taskline
-          name: dsh-taskline-core
-          # Every setting is left to the schema defaults (step, hard line, fold limits,
-          # recall limit, nesting depth, state row): a value pinned here would override
-          # whatever the defaults become.
-          config: {}
-        - id: taskline-ui
-          name: dsh-taskline-ui
+    - id: taskline
+      name: dsh-taskline-core
+      # Every setting is left to the schema defaults (step, hard line, fold limits,
+      # recall limit, nesting depth, state row): a value pinned here would override
+      # whatever the defaults become.
+      config: {}
+    - id: taskline-ui
+      name: dsh-taskline-ui
 - id: compaction-basic
   disabled: true
 - id: preset-standard
@@ -34,3 +30,5 @@
   inject: [tasklineCompactionPolicy]
 - id: preset-cordis
   inject: [tasklineCompactionPolicy]
+- id: "@deepseek-ai/dsh-experimental-auto-review"
+  disabled: true

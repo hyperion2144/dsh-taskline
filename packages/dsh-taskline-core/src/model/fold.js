@@ -101,35 +101,6 @@ function spanOf(event) {
  * @param events taskline events
  * @param options.foldState derive per-task none/partial/full from fold records
  * @param options.surface the surface model: the seqs on it now, and every node that ever was, in surface order
-/**
- * The status a control request asks for.
- * @param action 'pause' or 'resume'
- * @returns the task status the request is settled by
- */
-export function requestTarget(action) {
-  switch (action) {
-    case 'pause': return 'paused'
-    case 'blocked': return 'blocked'
-    case 'done': return 'done'
-    case 'retire': return 'retired'
-    // start, resume and reopen all put the task back to active.
-    default: return 'active'
-  }
-}
-
-/**
- * Settle the requests waiting on a task once its status moved: the one whose
- * target was reached is applied, the others missed it. Requests already
- * settled stay as they are.
- * @param tree the tree being folded
- * @param task the task whose status just changed
- */
-function settleRequests(tree, task) {
-  for (const request of tree.requests) {
-    if (request.id !== task.id || request.outcome !== 'pending') continue
-    request.outcome = requestTarget(request.action) === task.status ? 'applied' : 'missed'
-  }
-}
 
 /**
  * Fold taskline events in log order. v0.1 records are translated to their v0.2
@@ -138,7 +109,7 @@ function settleRequests(tree, task) {
  * @param events taskline events
  * @param options.foldState derive per-task none/partial/full from fold records
  * @param options.surface the surface model: the seqs on it now, and every node that ever was, in surface order
- * @returns tree with tasks, order, openRootId, folds, recalls, nudges, requests, issues
+ * @returns tree with tasks, order, openRootId, folds, recalls, nudges, issues
  */
 export function foldTaskEvents(events, { foldState = true, surface } = {}) {
   const tree = emptyTree()

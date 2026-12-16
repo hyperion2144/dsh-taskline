@@ -37,7 +37,7 @@ const foldTaskEvents = (events) => {
       if (event.neverStarted !== true) task.segments = [{ start: task.start, end: event.end }]
     }
   }
-  return { tasks, order, openRootId: null, folds: [], foldedSpans: [], replaced: null, recalls: [], nudges: [], defers: [], prunes: [], ccrs: [], requests: [], issues: [], error: null }
+  return { tasks, order, openRootId: null, folds: [], foldedSpans: [], replaced: null, recalls: [], nudges: [], defers: [], prunes: [], ccrs: [], issues: [], error: null }
 }
 import { planUnits, protectedWindow, recommendUnits, unitIndex } from '../src/units/index.js'
 

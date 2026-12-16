@@ -31,7 +31,7 @@ import { foldUnit } from './fold/unit.js'
 import { dshPlatform } from './transaction/platform.js'
 import { summarizeWithSpec, worthwhileOf } from './fold/summarizer.js'
 import { isTruncatedCheckpoint } from './fold/truncate.js'
-import { appendNudge, nudgeState, nudgeText, t1StallOf } from './nudge/state.js'
+import { NUDGE_MAJOR, appendNudge, nudgeState, nudgeText, t1StallOf } from './nudge/state.js'
 import { decideNudge, foldOldest, reachWindow, uncoveredTaskStarts } from './policy/decide.js'
 import { pruneToolResults } from './policy/prune.js'
 import { charsOf } from 'dsh-taskline-core/units'
@@ -788,6 +788,7 @@ export class TasklineEngine extends BasicCompactionEngine {
     // only after another 25k of it.
     appendEvent(session, {
       op: 'nudge',
+      major: NUDGE_MAJOR,
       ...record,
       tier: decision.tier,
       pendingT1: masses.t1,

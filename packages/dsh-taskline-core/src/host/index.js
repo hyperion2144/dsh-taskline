@@ -9,15 +9,25 @@ import { eventAt, messageText, turnOpening } from '../attribution/index.js'
 import { fill, onLocaleChange, publishLocale, setLocalePreference, texts, trackingInstructions } from './i18n.js'
 import { lastStateRow, stateRowDue, taskStateText } from './state-text.js'
 import { measureCalibrated, readPressure, sessionPlan } from '../units/index.js'
-import { TASKLINE_CHANNEL, handleTasklineRpc } from './rpc.js'
+import { tasklineProjection } from '../projection.js'
+import { handleTasklineRpc } from './rpc.js'
 import { createTaskTools } from './tools.js'
 import { setTimelineLive } from '../timeline/index.js'
 import { ensureTimeline, timelinePresent } from './auto-enable.js'
 import { publishSettings, readSettings, resolveConfig } from '../settings/index.js'
 import { guardReason, guardViolations } from './timeline-guard.js'
+import { appendEvent, buildTree, readEvents, readUndoneFolds, setSessionResolver, surfaceFor } from '../records.js'
+import { estimateTokens } from '../recall/index.js'
+import { foldTaskEvents } from '../model/index.js'
+
+// Async module shape: the host loader's per-channel web route only registers
+// reliably when this entry is an async module (v0.2 was async via records.js's
+// top-level await and mounted /taskline; the sync shape left POST /taskline/*
+// unanswered at the webserver's resource layer — 405, isolated host 2026-12-17).
+await Promise.resolve()
 
 export const name = 'taskline-core'
-export const inject = ['tools', 'loader', 'systemPrompt', 'agents']
+export const inject = ['tools', 'sessionProjections', 'loader', 'systemPrompt', 'agents']
 export { Config } from '../settings/index.js'
 
 
@@ -40,7 +50,7 @@ export function apply(ctx, config) {
       name: 'taskline:tracking', order: 110, interpolate: false, text: () => {
         // The discipline section names tools only Timeline provides: while the
         // Timeline plugin is absent, the folding and recall instructions stand
-        // on their own and the rules are not injected at all (ADR timeline).
+        // on their own and the rules are not injected at all (ADR 0022).
         const present = timelinePresent(ctx)
         return trackingInstructions(localePreference(), { timeline: present })
       },
@@ -51,7 +61,7 @@ export function apply(ctx, config) {
   setTimelineLive(() => {
     return timelinePresent(ctx)
   })
-  // The timeline discipline guard (ADR timeline): Timeline has no one-in-progress
+  // The timeline discipline guard (ADR 0022): Timeline has no one-in-progress
   // rule, taskline adds it over the same hook Timeline uses to mask todo_write.
   // Silent when Timeline is absent (nothing to guard) or the setting is off.
   ctx.tools.guard?.((exec) => {
@@ -233,7 +243,7 @@ export function apply(ctx, config) {
     }
   }, { prepend: true })
 
-  // One-shot auto-enable of the Timeline bundle (ADR timeline §6.6). A timer
+  // One-shot auto-enable of the Timeline bundle (ADR 0022). A timer
   // callback has left any AsyncLocalStorage transaction context, so the
   // plugin-manager call queues on the HMR queue instead of nesting into the
   // startup merge's own transaction. Result only logged: availability is
@@ -258,9 +268,19 @@ export function apply(ctx, config) {
     measureOf: (session) => measureCalibrated(meterScope.tokenMeter, session),
     tokenNodesFor,
   })
-
+  // The /taskline RPC channel serves the Timeline panel's fold-record reads.
+  // inject waits for webServer — like the official Timeline's storage.ts does
+  // for its /timeline channel. Without this the prefix route never mounts on
+  // the web transport and POST /taskline/* answers 405 at the resource layer.
   ctx.inject(['connection', 'sessions', 'webServer'], (scope) => {
-    scope.connection.rpc.handle(TASKLINE_CHANNEL, handleTasklineRpc({ scope, ...deps }))
+    scope.connection.rpc.handle('/taskline', handleTasklineRpc({ scope, ...deps }))
+  })
+  // The fold records reach the panel through the session projection face
+  // (sessions.binding(id).session.projections.faceOf) — zero HTTP, the same
+  // channel the official Timeline panel consumes. The old /taskline rpc
+  // channel never mounted on the web transport (POST /taskline/* answered
+  // 405 at the resource layer), so the bridge and its file are gone.
+  ctx.sessionProjections.register(tasklineProjection()).catch((error) => {
   })
 }
 

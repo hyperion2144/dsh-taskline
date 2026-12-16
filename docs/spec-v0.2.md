@@ -2,6 +2,7 @@
 
 > 取代 [spec-v0.1](spec-v0.1.md)。v0.1 的实现未发布（PR #29 关闭），不做兼容与迁移。
 > 术语见 [GLOSSARY](../GLOSSARY.md)，决策见 [ADR](adr/)。
+> 0.3.0 已由 [ADR 0022](adr/0022-timeline-owns-tasks-taskline-folds.md) 改写任务模型：任务归官方 Timeline 插件所有，taskline 只保留归属推导、折叠取回与纪律约束；本规格中的自建任务模型（`task_tree` / `task_tasks`、认领与拆分、控制请求等）已删除，折叠与取回部分仍然有效。
 
 ## Problem Statement
 

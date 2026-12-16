@@ -1,5 +1,5 @@
 /**
- * One-shot auto-enable of the Timeline bundle (ADR timeline §6.6).
+ * One-shot auto-enable of the Timeline bundle (ADR 0022).
  *
  * taskline's 0.3.0 attribution is derived from Timeline's tree records, so a
  * profile without the bundle runs degraded: gaps only, folding intact. The

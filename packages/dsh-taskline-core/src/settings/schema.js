@@ -58,14 +58,13 @@ export const DEFAULTS = Object.freeze({
   },
   fold: { maxBatchTokens: 100000, engineFillsGaps: false },
   recall: { maxTokens: 8000 },
-  // One level of subtasks by default: the prompt asks for subtasks under the open
-  // root, and a limit of 0 refused them (review #76).
-  nesting: { maxDepth: 2 },
+  // 0.3.0: task hierarchy belongs to Timeline, so nesting.maxDepth is gone
+  // (ADR 0022); an old profile's nesting block resolves away here.
   // The task-state row goes in when the session opens and again when the state
   // the model can still see has moved, the way the harness injects its runtime
   // context (review #77). `everyTurn` puts it in at every turn's opening as well.
   state: { everyTurn: false },
-  // 0.3.0 task discipline over the Timeline plugin (ADR timeline): the guard
+  // 0.3.0 task discipline over the Timeline plugin (ADR 0022): the guard
   // rejects the calls that would break attribution; autoEnableTimeline is the
   // one-shot enable on first start (t-31.4).
   tasks: { guard: true, autoEnableTimeline: true },
@@ -162,11 +161,6 @@ export const Config = z.object({
       maxTokens: z.number().volatile().step(1).min(500).max(50000).default(DEFAULTS.recall.maxTokens),
     })
     .default(DEFAULTS.recall),
-  nesting: z
-    .object({
-      maxDepth: z.number().volatile().step(1).min(0).max(5).default(DEFAULTS.nesting.maxDepth),
-    })
-    .default(DEFAULTS.nesting),
   state: z
     .object({
       everyTurn: z.boolean().volatile().default(DEFAULTS.state.everyTurn),
@@ -190,7 +184,6 @@ export function resolveConfig(config) {
     compress: mergeSection(DEFAULTS.compress, value.compress),
     fold: mergeSection(DEFAULTS.fold, value.fold),
     recall: mergeSection(DEFAULTS.recall, value.recall),
-    nesting: mergeSection(DEFAULTS.nesting, value.nesting),
     state: mergeSection(DEFAULTS.state, value.state),
     tasks: mergeSection(DEFAULTS.tasks, value.tasks),
   }

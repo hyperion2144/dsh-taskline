@@ -2,7 +2,7 @@
   "name": "dsh-taskline-monorepo",
   "private": true,
   "type": "module",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "scripts": {
     "test": "node --test packages/dsh-taskline-core/test/*.test.js packages/dsh-taskline-engine/test/*.test.js packages/dsh-taskline-ui/test/*.test.js",
     "build:client": "node scripts/build-client.mjs"

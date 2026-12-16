@@ -408,3 +408,72 @@ body:has(.dsh-timeline[data-timeline-dock-open=true]) .timeline-dock[data-curren
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+
+/* Folds tab: fold records grouped by task. */
+.taskline-fold-list { display: flex; flex-direction: column; gap: 14px; }
+.taskline-fold-group-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.taskline-fold-entry { padding: 8px 10px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: var(--dsw-radius-md); margin-bottom: 8px; }
+.taskline-fold-entry-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.taskline-fold-by { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+
+/* Fold records page: ported from the 0.2.0 taskline panel styles. */
+.dsh-timeline { --taskline-border: var(--dsw-alias-border-l2); --taskline-status: var(--dsw-alias-label-secondary); }
+.dsh-timeline .taskline-muted { font-size: .85em; color: var(--dsw-alias-label-secondary); }
+.dsh-timeline .taskline-overview { border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md); padding: 14px 16px; background: color-mix(in srgb, var(--taskline-status) 3%, var(--dsw-alias-bg-base)); }
+.dsh-timeline .taskline-overview-title { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 16px; }
+.dsh-timeline .taskline-overview-title > strong { font-size: .95em; font-weight: 500; line-height: 1.4; }
+.dsh-timeline .taskline-overall { display: flex; align-items: center; gap: 14px; }
+.dsh-timeline .taskline-overall strong { font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; letter-spacing: -.03em; }
+.dsh-timeline .taskline-overall strong > span { font-size: 16px; margin-inline-start: 1px; color: var(--dsw-alias-label-secondary); }
+.dsh-timeline .taskline-task-stats { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 12px; font-size: .85em; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.dsh-timeline .taskline-search { display: flex; width: 100%; margin: 0 0 12px; }
+.dsh-timeline .taskline-search input { width: 100%; min-width: 0; }
+.dsh-timeline .taskline-folds { margin-top: 4px; }
+.dsh-timeline .taskline-group { margin-top: 12px; }
+.dsh-timeline .taskline-group .taskline-group-meta { font-size: .85em; white-space: nowrap; font-variant-numeric: tabular-nums; margin-inline-start: 10px; padding-inline-start: 10px; border-inline-start: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-tertiary); }
+.dsh-timeline .taskline-group-body { margin-top: 4px; padding-inline-start: 10px; border-inline-start: 1px solid var(--dsw-alias-border-l2); }
+.dsh-timeline .taskline-fold-total { margin-bottom: 4px; }
+.dsh-timeline .taskline-annotation-list { list-style: none !important; padding: 0 !important; margin: 0 !important; display: grid; gap: 12px; }
+.dsh-timeline .taskline-annotation.taskline-annotation-compact { border: 0; background: none; padding: 0; }
+.dsh-timeline .taskline-annotation-compact > .taskline-report-link { min-height: 40px; padding: 6px 10px; border-radius: var(--dsw-radius-md); }
+.dsh-timeline .taskline-annotation-compact > .taskline-report-link:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-timeline .taskline-annotation-compact > .taskline-report-link > strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-timeline .taskline-report-link { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; background: none; border: 0; border-radius: var(--dsw-radius-md); padding: 8px; min-height: 36px; }
+.dsh-timeline .taskline-report-link > span:not(.taskline-level-dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-timeline .taskline-report-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--dsw-alias-label-secondary); font-size: .8em; }
+.dsh-timeline .taskline-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; font-weight: 500; }
+.dsh-timeline .taskline-folds > .taskline-heading:first-child { margin-top: 0; }
+.dsh-timeline .taskline-fold-body { padding: 2px 8px 8px 14px; border-inline-start: 1px solid var(--dsw-alias-border-l2); margin: 0 0 6px 6px; }
+.dsh-timeline .taskline-fold-badge { flex: none; font-size: 11px; padding: 0 6px; line-height: 16px; border-radius: 4px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, currentColor 8%, transparent); }
+.dsh-timeline .taskline-fold-rebill { flex: none; font-size: 11px; padding: 0 6px; line-height: 16px; border-radius: 4px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); background: color-mix(in srgb, currentColor 8%, transparent); cursor: help; }
+.dsh-timeline .taskline-fold-summary { padding: 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md); margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-height: 260px; overflow: auto; font-size: .92em; }
+.dsh-timeline .taskline-folds { min-width: 0; overflow-wrap: anywhere; }
+.dsh-timeline .taskline-empty { padding: 24px 16px; text-align: center; border: 1px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-secondary); }
+.dsh-timeline .taskline-more-row { list-style: none; }
+.dsh-timeline .taskline-more-row .taskline-more { width: 100%; justify-content: center; color: var(--dsw-alias-label-secondary); }
+
+/* Settings form on the Plugins page: restored from 0.2.0, scoped to the form root
+   (.dsh-taskline) so it stays independent of the Timeline panel's .dsh-timeline scope. */
+.dsh-taskline { --taskline-border: var(--dsw-alias-border-l2); --taskline-line: var(--dsw-alias-border-l2); --taskline-status: var(--dsw-alias-label-secondary); box-sizing: border-box; color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 13px); line-height: 1.5; overflow-wrap: anywhere; }
+.dsh-taskline * { box-sizing: border-box; }
+.dsh-taskline :is(h1, h2, h3, h4) { font: inherit; font-weight: 500; margin: 0; }
+.dsh-taskline p { margin: 8px 0; }
+.dsh-taskline button, .dsh-taskline select, .dsh-taskline input, .dsh-taskline textarea { font: inherit; color: inherit; }
+.dsh-taskline button { cursor: pointer; }
+.dsh-taskline button:disabled { cursor: default; opacity: .5; }
+.dsh-taskline .taskline-muted { font-size: .85em; color: var(--dsw-alias-label-secondary); }
+.dsh-taskline .taskline-error { font-size: .9em; padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: var(--dsw-radius-md); background: color-mix(in srgb, currentColor 5%, transparent); color: var(--dsw-alias-state-error-primary); }
+.dsh-taskline.taskline-settings { container-type: inline-size; height: auto; overflow: visible; padding: 0 0 24px; }
+.dsh-taskline .taskline-page-header { margin-block: 0 16px; }
+.dsh-taskline .taskline-page-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.dsh-taskline.taskline-settings h2 { font-size: 16px; font-weight: 500; margin: 0; }
+.dsh-taskline.taskline-settings h3 { font-size: 14px; font-weight: 500; margin: 0 0 12px; }
+.dsh-taskline .taskline-settings-section { padding-block: 20px; border-top: 1px solid var(--dsw-alias-border-l1); }
+.dsh-taskline .taskline-settings-section > h2 { margin-block-end: 16px; }
+.dsh-taskline .taskline-save-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-inline-start: auto; }
+.dsh-taskline .taskline-config-controls { display: flex; align-items: start; gap: 24px 40px; flex-wrap: wrap; }
+.dsh-taskline .taskline-setting, .dsh-taskline .taskline-switch-control { display: grid; gap: 6px; font-size: .9em; min-width: 0; }
+.dsh-taskline .taskline-setting-label { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); }
+.dsh-taskline .taskline-switch-row { display: flex; align-items: center; min-height: max(34px, calc(1.5em + 14px)); }
+.dsh-taskline .taskline-setting-hint { max-width: 46ch; line-height: 1.45; }
+.dsh-taskline .taskline-setting input[type=number] { flex: none; width: 120px; font-variant-numeric: tabular-nums; }

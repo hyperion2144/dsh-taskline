@@ -12,14 +12,14 @@ export function taskStateText(tree, { hidden = [], t, timeline = true }) {
   const hiddenLines = hidden.length > 0
     ? [`${t.state.hiddenSummaries}\n${hidden.map((fold) => `- ${fold.unit.id}: ${fold.unit.title ?? ''}`).join('\n')}`]
     : []
-  // The 0.3.0 discipline (ADR timeline): Timeline lets several leaves go active
+  // The 0.3.0 discipline (ADR 0022): Timeline lets several leaves go active
   // at once; when the derived tree still carries more than one, name them —
   // their spans overlap, so folding cannot attribute them separately.
   const activeLeaves = tasks.filter((task) => task.status === 'active' && !tasks.some((other) => other.parent === task.id))
   const discipline = activeLeaves.length >= 2
     ? [t.state.discipline.replaceAll('{count}', String(activeLeaves.length)).replaceAll('{ids}', activeLeaves.map((task) => task.id).join(', '))]
     : []
-  // Degraded mode (ADR timeline §6.6): without the Timeline service the tree
+  // Degraded mode (ADR 0022): without the Timeline service the tree
   // holds no derived tasks, so every conversation is a gap. Said once per
   // state text so the model knows why the task rules do not apply.
   const degraded = timeline ? [] : [t.state.timelineAbsent]
@@ -54,7 +54,7 @@ export function lastStateRow(events, onSurface = () => true) {
  * Whether a task-state row is due at this step, decided the way the harness
  * admits its runtime context (`agent-loop/src/runtime-context.ts`): at every
  * step, a row goes in when the state the model can still see is not the current
- * one — the tasks moved, a control request is waiting (ADR 0011), or the last
+ * one — the tasks moved, a task moved or the last
  * row was folded off the surface — and at the session's first step, when there
  * is nothing to see yet. A step that changed nothing gets no row; the change is
  * announced at the step it happened, not held for the next turn. Before, the

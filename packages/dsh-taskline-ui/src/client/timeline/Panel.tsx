@@ -10,6 +10,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { createViewStore, ViewState } from './store.ts'
 import { emptyDraft } from './store.ts'
+import { Input, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Folds } from './Folds.tsx'
+import type { FoldRecord, PruneRecord, RecallRecord } from './Folds.tsx'
 import { Schedule } from './Schedule.tsx'
 import { TaskTree } from './TaskTree.tsx'
 import { Details } from './Details.tsx'
@@ -31,8 +34,11 @@ export interface TasklineFold {
 
 /** The taskline read the panel pulls on mount and on an interval. */
 export interface TasklineRead {
-  tasks: { id: string; timelineId: string | null; foldState: string; status: string }[]
+  tasks: { id: string; timelineId: string | null; title?: string; foldState: string; status: string }[]
   folds: TasklineFold[]
+  records?: FoldRecord[]
+  recalls?: RecallRecord[]
+  prunes?: PruneRecord[]
 }
 
 export interface PanelInjected extends TreeTransferActions {
@@ -95,6 +101,7 @@ export function Panel({
   // Taskline's own records (folds with summaries): pulled on mount and on an
   // interval — the RPC has no push channel, and a pull per render would loop.
   const [taskline, setTaskline] = useState<TasklineRead | null>(null)
+  const [foldQuery, setFoldQuery] = useState('')
   useLayoutEffect(() => {
     if (typeof readTaskline !== 'function') return
     let live = true
@@ -110,7 +117,7 @@ export function Panel({
       window.clearInterval(timer)
     }
   }, [readTaskline])
-  const pages = state.details[state.tab]
+  const pages = state.details[state.tab] ?? []
   const page = pages.at(-1)
   const draftKey = JSON.stringify(page?.target)
   useLayoutEffect(() => {
@@ -173,7 +180,7 @@ export function Panel({
   const toggleHistory = useCallback((historyOpen: boolean): void => {
     actions.update({ historyOpen })
   }, [actions])
-  const tabIds = ['tasks', 'timeline'] as const
+  const tabIds = ['tasks', 'folds', 'timeline'] as const
   return (
     <div
       className="dsh-timeline"
@@ -218,8 +225,8 @@ export function Panel({
                 ?.focus()
             }}
           >
-            {t(tab === 'tasks' ? 'tasks' : 'reports')}
-            {tab === 'timeline' && view !== undefined ? (
+            {tab === 'tasks' ? t('tasks') : tab === 'folds' ? (locale?.startsWith('zh') ? '折叠' : 'Folds') : t('reports')}
+            {tab === 'folds' ? <span className="timeline-tab-count" aria-hidden="true">{taskline?.folds?.length ?? 0}</span> : tab === 'timeline' && view !== undefined ? (
               <span className="timeline-tab-count" aria-hidden="true">
                 {view.reports.filter(report => report.source !== 'no-activity').length}
               </span>
@@ -272,7 +279,28 @@ export function Panel({
               t={t}
             />
           )}
-          {page === undefined && state.tab !== 'tasks' && (
+          {page === undefined && state.tab === 'folds' && (
+            <>
+              <Input
+                className="taskline-search"
+                icon={<IconSearchOutlineRegular size={16} />}
+                type="search"
+                placeholder={locale?.startsWith('zh') ? '搜索折叠记录、取回…' : 'Search folds and recalls…'}
+                aria-label={locale?.startsWith('zh') ? '搜索' : 'Search'}
+                value={foldQuery}
+                onChange={(event: { target: { value: string } }) => { setFoldQuery(event.target.value) }}
+              />
+              <Folds
+                folds={taskline?.records ?? []}
+                recalls={taskline?.recalls ?? []}
+                prunes={taskline?.prunes ?? []}
+                tasks={taskline?.tasks ?? []}
+                query={foldQuery}
+                locale={locale ?? 'en'}
+              />
+            </>
+          )}
+          {page === undefined && state.tab === 'timeline' && (
             <>
               {settings?.reportsEnabled === false ? (
                 <p className="timeline-notice" role="status">
@@ -310,3 +338,4 @@ export function Panel({
     </div>
   )
 }
+

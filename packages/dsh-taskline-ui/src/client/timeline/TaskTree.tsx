@@ -116,7 +116,7 @@ export function TaskTree({
     const badges = new Map<string, { count: number; tokens: number }>()
     if (!taskline) return badges
     // taskline number -> Timeline task id, so a row here finds its folds.
-    const timelineIdOf = new Map(taskline.tasks.map(task => [task.id, task.timelineId]))
+    const timelineIdOf = new Map((taskline.tasks ?? []).map(task => [task.id, task.timelineId]))
     for (const fold of taskline.folds) {
       const key = fold.taskId !== null ? timelineIdOf.get(fold.taskId) : undefined
       if (key === undefined || key === null) continue
@@ -292,7 +292,7 @@ export function TaskTree({
                     if (selected !== undefined) select(selected)
                   }}
                 >
-                  {view.trees.map(item => (
+                  {(view?.trees ?? []).map(item => (
                     <option key={item.id} value={item.id}>
                       {item.title}
                     </option>

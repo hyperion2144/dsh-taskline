@@ -23,7 +23,7 @@ const foldTaskEvents = (events) => {
       if (event.neverStarted !== true) task.segments = [{ start: task.start, end: event.end }]
     }
   }
-  return { tasks, order, openRootId: null, folds: [], foldedSpans: [], replaced: null, recalls: [], nudges: [], defers: [], prunes: [], ccrs: [], requests: [], issues: [], error: null }
+  return { tasks, order, openRootId: null, folds: [], foldedSpans: [], replaced: null, recalls: [], nudges: [], defers: [], prunes: [], ccrs: [], issues: [], error: null }
 }
 import { currentLanguage, fill, publishLocale } from '../src/host/i18n.js'
 import { texts, trackingInstructions } from '../src/host/i18n.js'

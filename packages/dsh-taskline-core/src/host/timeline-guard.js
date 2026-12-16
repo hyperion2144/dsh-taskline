@@ -1,5 +1,5 @@
 /**
- * The timeline discipline guard (0.3.0, ADR timeline): the one rule the official
+ * The timeline discipline guard (0.3.0, ADR 0022): the one rule the official
  * Timeline plugin lacks — at most one task in progress, started and finished in
  * separate updates, never born finished. Timeline's own tools write the records;
  * taskline derives attribution and folding from them, so a batch that checks off

@@ -5,11 +5,20 @@
  * in Timeline's tools (timeline_tree / timeline_tasks); task_read answers
  * unit queries — the step list, the cut boundaries and the span a split or a
  * fold must respect — and gaps answer the same way as `gap-<seq>`.
-import { positionOf, surfaceSeqs, turnLayout } from '../attribution/index.js'
-import { eventAt, messageText } from '../attribution/anchors.js'
-import { buildTree } from '../records.js'
-import { texts } from './i18n.js'
-import { unitIndex } from '../units/index.js'
+ */
+// The host loader has been leaving this file's static import bindings unset
+// while the imported modules themselves evaluate fine (dynamic import works,
+// isolated host 2026-12-17). Top-level awaited dynamic imports resolve through
+// the same graph and land as plain locals, which the loader links reliably
+// (v0.2's records.js carried a top-level await and loaded fine).
+const [{ positionOf, surfaceSeqs, turnLayout }, { eventAt, messageText }, { buildTree }, { texts }, { unitIndex }, { charsOf }] = await Promise.all([
+  import('../attribution/index.js'),
+  import('../attribution/anchors.js'),
+  import('../records.js'),
+  import('./i18n.js'),
+  import('../units/index.js'),
+  import('../units/chars.js'),
+])
 
 /** How many steps one page of a unit's step list holds; `offset` pages the rest. */
 export const STEP_PAGE = 400
@@ -70,9 +79,7 @@ export function boundariesOf(steps, splitEnd) {
  * document measure, not a token price — the foldable list and the close guard
  * must state the size the provider counts.
  */
-import { charsOf } from '../units/chars.js'
 export { charsOf }
-
 
 
 
@@ -103,6 +110,20 @@ export function createTaskTools(deps) {
       const session = exec.agent.session
       const tree = buildTree(session)
       const plan = planOnce(session, tree)
+      // No unitId: the current plan's foldable units (PR review, issue 2). The unit
+      // ids only came from the compress prompt; when a stale prompt is silent the
+      // model still needs an authoritative list to pick from.
+      if (typeof args?.unitId !== 'string' || args.unitId.length === 0) {
+        return {
+          units: (plan.units ?? []).map((unit) => ({
+            unitId: unit.id,
+            title: typeof unit.title === 'string' ? unit.title : '',
+            kind: unit.kind ?? 'task',
+            tokens: Number.isFinite(unit.tokens) ? unit.tokens : null,
+            taskId: typeof unit.taskId === 'string' ? unit.taskId : null,
+          })),
+        }
+      }
       // One unit on demand: its turn list, so the model can draw split parts by
       // seq without guessing (ADR 0021). The engine never cuts a unit itself.
       if (typeof args?.unitId === 'string' && args.unitId.length > 0) {
@@ -233,3 +254,4 @@ export function createTaskTools(deps) {
 
   return [taskRead]
 }
+
