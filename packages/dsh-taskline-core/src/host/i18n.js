@@ -72,11 +72,8 @@ function normalizeLanguage(value) {
 
 const en = {
   tools: {
-    task_tree: "Read this session's task tree. Each session has exactly one tree; it exists implicitly and tasks are added with task_tasks.",
-    task_tasks:
-      'Create or edit tasks in one batch. A patch without id creates a task (title required; parentTaskId makes it a child); status "pending" plans it (created, not started). A patch with fromSeq/toSeq (and status done or retired) creates a task that claims an existing unattributed range — a task over past conversation; task_read lists the claimable runs and their turns. A patch with id edits it: title, description, note, details, done [completed, total], status. status "active" on a planned task starts it (its span begins there); done/retired closes the task explicitly; an open status on a closed task reopens it. One level runs one started task at a time (paused and blocked hold that slot too, so work you plan ahead is status "pending"); a child starts only under a started parent; nothing is ever closed automatically. Closing never cascades: retire planned children before their parent, all in one call (children first). A task is a unit whatever its size: it folds whole with one summary, and closing checks no size. splits still divides a task (or a run) by WORK — your boundaries, the engine only checks them: page through the step excerpts task_read returns and cut where one piece of work ends, 2 to 16 parts per call. Use it to give a long task sub-tasks of its own, or to close a big task with only its remainder left (split so the LAST part ends near where the work currently ends). Closing at a point is a different thing — a close patch that also carries toSeq ends the task there and leaves later conversation outside it. A parent is sized by what it owns: a sub-task range belongs to the sub-task and is folded there. When an open task has grown long, write its current state into its note first, then fold its head: the plan offers the head with its boundary, and compress may carry an endSeq on that unit to pick the boundary. shrink: [ids] stores its large tool results as placeholders (recall brings them back); it takes a task id or a gap-<seq> run, and the engine applies it by itself past the hard line.',
     task_read:
-      'Read the task tree, the units that can be folded right now (each with an excerpt of its first message), recent fold, recall and nudge records, and context pressure. With unitId: that unit\'s turns and its full step list (seq, characters, characters so far, excerpt, and whether a split may end there), plus `boundaries` — the seqs a split may END a part at, and `splitEnd` — the seq the LAST part must end at (the task\'s own end; the fold unit may reach a few results past it, and those are not in boundaries); a unit with more steps than one page pages with offset and nextOffset. An open task\'s head is listed with its boundary: fold it when the task no longer needs the folded history, and write the task note first. splits still need every part to be a closed slice of history.',
+      'Read one folding unit: with `unitId` — a unit from the compress prompt ("t-3", "gap-42"), a task id, or the id with a seq tail ("t-3#120") — it answers that unit\'s turns and its full step list (seq, characters, characters so far, excerpt, and whether a cut may end there), plus `boundaries` — the seqs a cut may END a part at — and `splitEnd`, the seq the last part must end at. A unit with more steps than one page pages with offset and nextOffset. It is also how a gap\'s content is read.',
     compress:
       'Fold taskline units with summaries you write. units: [{ unitId, summary }] — unitId from task_read or a taskline nudge (closed tasks, gaps, partial turns). An open task\'s head is foldable too: it carries its boundary, and may take an endSeq to pick it — write the task note first. Defer folding with { defer: one-line reason } when the current step still needs the content: the nudge counts as answered and re-fires when its conditions are met again. A tiny unit (a few sentences of gap, a couple of calls) need not get a full summary: { unitId, discard: true } folds it with NO summary, or { unitId, summary: one sentence, discard: true } keeps a one-line note — recall still returns the original. The folded span is replaced by your summary; use recall to pull originals back. The call is all or nothing: a unit that is refused (a summary under 50 characters or over 20000, a unit that is not foldable now) keeps the whole call from folding and comes back in `rejected` with the reason; rewrite and call again.One call folds a minimum of content in all: combine small units into it(the result says so when it is under).How long a summary should be follows what there is to record, never a share of the unit.Earlier compress calls in the history show their folded units without the summary — it exists once, as the checkpoint; write a new summary for every unit you fold.In a released call\'s arguments the summary field holds exactly the marker sentence "' + RELEASED_SUMMARY + '" — that is not a summary and never a format to copy into a new call. Compress units that lie next to each other in the same call: one replacement for a run costs one extra uncached tail, and skipping a unit between two you compress splits the fold into several replacements. A tool result the engine pruned in place is recalled as pruned-<seq>, the seq named in the marker inside it. A large tool result stored on arrival is replaced by a placeholder on the surface; its original comes back through recall as ccr-<seq>, the seq named in the placeholder. ',
     recall:
@@ -153,36 +150,10 @@ Tool calls are searched by their arguments and tool results by their output; the
   state: {
     hiddenSummaries:
       'Folded units whose summaries are no longer in the context (the conversation was rewound or the summaries were removed); recall a unit when its content is needed:',
-    requests: 'Control requests from the user, to handle at your next safe checkpoint (they stop being listed once the task\x27s status moved):',
-    changesHeading: 'Changes the user made from the sidebar since the last injection (act on them):',
-    started: 'Started taskline tasks:',
-    planned: 'Planned, not started:',
     discipline: 'Taskline discipline: {count} tasks are active at once ({ids}); their spans overlap, so folding cannot attribute them separately. Finish or pause all but one.',
-    plannedHint: 'Start a planned task with task_tasks { id, status: "active" } when you begin it, only after the started root is closed.',
-    closing:
-      'Close a task with task_tasks when its work is done; never leave finished work open. Nothing else closes tasks for you. Fold only when a taskline nudge lists units.',
     closingTimeline:
       'Set a finished task done with timeline_tasks in the same turn its work ends (the note travels in the same call); nothing else closes tasks for you. Fold only when a taskline nudge lists units.',
-    noTasksLegacy:
-      'Taskline: this session has no task records yet; the conversation before this turn is unattributed history that can be folded (see task_read).',
-    noTasks: 'Taskline: no tasks in this session yet.',
-    legacyHint:
-      'Before substantive multi-step work, create a task with task_tasks (one open root task at a time; subtasks go under it).',
-    recent: 'Recently closed:',
-    noOpenTask: 'Taskline: no open task. Before new multi-step work, create one with task_tasks.',
-    noOpenTaskLegacy:
-      'Taskline: this session has no task records yet; the conversation before this turn is unattributed history that can be folded (see task_read). Create a task with task_tasks before new multi-step work.',
-    createHint: 'Before substantive multi-step work, create a task with task_tasks (one open root task at a time; subtasks go under it).',
     timelineAbsent: 'Timeline is not enabled: task attribution is off and every conversation is an unattributed gap; folding still works. The task rules below do not apply.',
-  },
-  change: {
-    created: '+ {task} created',
-    updated: '~ {task}: {parts}',
-    status: 'status {from} → {to}',
-    note: 'note: {text}',
-    noteCleared: 'note: (cleared)',
-    title: 'title → {text}',
-    progress: 'progress {done}/{total}',
   },
   nudge: {
     header: 'Taskline nudge: this is an efficiency hint to compress early and keep context lean — not an overflow warning. A separate, stronger alert appears if the context is actually full. Fold what the task no longer needs — by need, not by a percentage.',
@@ -200,7 +171,7 @@ Tool calls are searched by their arguments and tool results by their output; the
     unitSegment: '(segment {index}/{count} of the same task; the previous one stops at {reason})',
     unitHead: '(open task: folds its history up to this boundary — write the task note first)',
     groupMember: 'checkpoint seq {seq}: {title}',
-    headsNote: 'An open task\'s head is in the list: BEFORE folding it, write what is done, decided and still open into the task note (task_tasks { id, note }) — the note stays with the task, the detail goes into the summary.',
+    headsNote: 'An open task\'s head is in the list: BEFORE folding it, write what is done, decided and still open into the task note (the Timeline note field) — the note stays with the task, the detail goes into the summary.',
     segmentReason: { checkpoint: 'a checkpoint', regenerated: 'a row the harness re-inserts', protected: 'protected content' },
     rest: '{count} more foldable units, about {tokens} tokens in all, older than these (task_read lists them); fold them too when the task no longer needs them.',
       suggest:
@@ -210,31 +181,12 @@ Tool calls are searched by their arguments and tool results by their output; the
       fillsGaps: 'A unit you skip between two you compress is folded with them by the engine, and the result lists it under engineFolded.',
       autoFoldOff: 'Below the hard threshold of {hard}% the engine does not fold by itself: call compress yourself to handle these units. Past it the engine folds whatever it takes.',
   },
-  // The sidebar's pause and continue, the way Timeline's work controls read.
-  control: {
-    title: 'Taskline · task controls',
-    task: 'Task: {title} ({id}) · {status}',
-    pause: 'At a safe checkpoint, pause this task with task_tasks (status paused) and record why in its note. Keep the progress already saved. If the user asked for other work, go on with it; otherwise end the turn.',
-    resume: 'Continue this task, preserving its progress: set it active with task_tasks (check what blocks it first), then work on it.',
-    start: 'Start this planned task: set it active with task_tasks (another started root task has to be closed first), then work on it.',
-    done: 'Mark this task done with task_tasks (status done) and note what was delivered. Keep the progress already saved. If the user asked for other work, go on with it; otherwise end the turn.',
-    blocked: 'Set this task to blocked with task_tasks and record in its note what blocks it.',
-    retire: 'Retire this task with task_tasks (status retired) and record why in its note. Keep the progress already saved. If the user asked for other work, go on with it; otherwise end the turn.',
-    reopen: 'Reopen this task: set it active with task_tasks (another started root task has to be closed first) and continue where it stopped.',
-    reply: 'Record the status change in the task; the user sees it in the sidebar.',
-    names: { pause: 'pause', resume: 'continue', start: 'start', done: 'mark done', blocked: 'block', retire: 'retire', reopen: 'reopen' },
-  },
-  autoTurn:
-    'The user changed tasks from the sidebar while you were idle. Respond to each change: a pause or block means stop working on that task and confirm; a note is an instruction to follow; done or retired means confirm the wrap-up; otherwise acknowledge briefly.',
 }
 
 const zh = {
   tools: {
-    task_tree: '读取本会话的任务树。每个会话只有一棵树，它隐式存在，任务通过 task_tasks 添加。',
-    task_tasks:
-      '一次批量创建或编辑任务。不带 id 的 patch 创建任务（title 必填；parentTaskId 使其成为子任务）；status "pending" 表示规划（已创建、未开始）。带 id 的 patch 编辑它：title、description、note、details、done [已完成, 总数]、status。对规划任务设 status "active" 即开始（区间从此处算起）；done/retired 显式关闭；对已关闭任务设 open 状态即重开。同一层级同一时间只能开始一个任务（暂停、受阻也占着这个名额，要提前规划就用 status "pending"）；子任务只能在已开始的父任务下开始；任何任务都不会被自动关闭。关闭不级联：退役带规划子任务的任务时，先子后父，同一批 patch 即可。带 fromSeq/toSeq 的 patch（status 为 done 或 retired）为一段已有的未归属对话新建任务（认领）；task_read 列出可认领的区间与各轮。任务是折叠单元，多大都整折：一份摘要记全它，关闭也不检查大小。splits 仍然按工作来拆任务（或区间）——边界由你指定、引擎只校验：翻页读 task_read 的步骤摘录，在一件事结束的地方切，一次 2 到 16 段。用它给长任务划出子任务，或让大任务只剩尾巴后关闭（让最后一段终点落到“工作目前的末尾”附近）。按定点关闭是另一件事——关闭的 patch 同时带 toSeq 时，任务就在那里结束，之后的对话落在它之外。父任务按自己拥有的内容计尺寸：子任务区间属于子任务，也在子任务那边折叠。开放任务涨得太长时，先把当前状态写进备注，再折它的头部：提示会给出头部单元和它的边界，compress 可以在该单元上带 endSeq 自选边界。shrink: [ids] 把它的大工具结果入库成占位符（原文用 recall 取回）；接受任务 id 或 gap-<seq> 区间，硬阈值之后引擎也会自己执行。',
     task_read:
-      '读取任务树、当前可折叠的单元（各带首条消息的摘录）、近期的折叠 / 取回 / 提示记录，以及上下文压力。带 unitId：该单元的轮清单与完整步骤清单（序号、本步字符数、至今累计字符数、摘录、该处能否作为切点），以及 `boundaries`——拆分时可以作为一个部分终点的 seq，`splitEnd`——最后一部分必须结束的序号（任务自己的终点；单元终点可能比它多几条收尾的结果，那几条不在 boundaries 里）；步骤超过一页时用 offset 翻页（返回 nextOffset）。开放任务的头部会连同它的边界一起列出：任务不再需要已折叠的历史时就折它，折之前先写任务备注。拆分仍然要求每段都是一段已关闭的历史切片。',
+      '读取一个折叠单元：带 `unitId`——compress 提示里的单元（"t-3"、"gap-42"）、任务 id、或带 seq 尾巴的 id（"t-3#120"）——返回该单元的轮清单与完整步骤清单（序号、本步字符数、至今累计字符数、摘录、该处能否作为切点），以及 `boundaries`——切分时可以作为一个部分终点的 seq——和 `splitEnd`，最后一段必须结束的序号。步骤超过一页时用 offset 翻页（返回 nextOffset）。间隙的内容也用它读取。',
     compress:
       '用你自己写的摘要折叠 taskline 单元。units: [{ unitId, summary }] —— unitId 来自 task_read 或 taskline 提示（已关闭任务、间隙、部分轮次）。开放任务的头部也可折叠：单元自带边界，可用 endSeq 自选边界——折之前先写任务备注。小单元（几句话的间隙、几个调用的小任务）不值得写完整摘要时，用 { unitId, discard: true } 不写摘要直接丢弃，或 { unitId, summary: 一句话, discard: true } 留一句备忘——原文仍可用 recall 取回。当前步骤还需要这些内容时，可用 { defer: 一句原因 } 推迟折叠：提示记为已处理，条件再次满足时会重新提醒。被折叠的区间会替换为你的摘要；需要原文时用 recall 取回。整批要么全折、要么不折：有单元被拒（摘要不足 50 字或超过 20000 字、单元当前不可折）时这次调用什么都不折，被拒的单元和原因随 `rejected` 返回，改好后重新调用。一次调用至少要折够一个最小量：小单元合并进同一次调用（不够时返回里会说明）。摘要该写多长跟着要记的内容走，不算单元的比例。历史里更早的 compress 调用，已折叠的单元不再带摘要——它只以检查点的形式存在一份；你折的每个单元都写新的摘要。历史调用参数里的 summary 位置只会是标记句「' + RELEASED_SUMMARY + '」——它不是摘要，也绝不是可以照抄进新调用的格式。相邻的单元尽量在同一次调用中一起压缩：跳过中间某个单元会把一次折叠拆成多次替换。引擎原地裁剪过的工具结果用 pruned-<seq> 取回，seq 写在结果里的裁剪标记处。到货即入库的大工具结果在表面上是占位符，原文用 ccr-<seq> 取回，seq 写在占位符里。',
     recall:
@@ -309,31 +261,9 @@ const zh = {
   },
   state: {
     hiddenSummaries: '这些单元的摘要已不在上下文里（对话被回退过，或摘要被移除），需要原文时用 recall 取回：',
-    requests: '用户的任务控制请求，请在下一个安全节点处理（任务状态变了之后就不再列出）：',
-    changesHeading: '用户在侧边栏做的改动（自上次注入以来，照此执行）：',
-    started: '进行中的任务：',
     discipline: '任务纪律：有 {count} 个任务同时处于进行中（{ids}）；它们的区间重叠，折叠无法分别归属。先完成或暂停其余任务。',
-    planned: '已规划、未开始：',
-    plannedHint: '真正开工时用 task_tasks { id, status: "active" } 开始，必须在当前已开始的根任务关闭之后。',
-    closing: '任务做完就用 task_tasks 关闭，不要留着已完成的工作；别的都不会替你关。只在 taskline 提示列出单元时折叠。',
     closingTimeline: '任务做完的当轮就用 timeline_tasks 把它设为 done（note 在同一次调用里写）；别的都不会替你关任务。只在 taskline 提示列出单元时折叠。',
-    noTasksLegacy: 'Taskline：本会话还没有任务记录；这一轮之前的对话是未归属的历史，可以折叠（见 task_read）。',
-    noTasks: 'Taskline：本会话还没有任务。',
-    legacyHint: '实质性多步工作开始前，用 task_tasks 建一个任务（同一时间一个 open 根任务，子任务挂在它下面）。',
-    recent: '最近关闭：',
-    noOpenTask: 'Taskline：当前没有 open 任务。新的多步工作开始前，用 task_tasks 建一个。',
-    noOpenTaskLegacy: 'Taskline：本会话还没有任务记录；这一轮之前的对话是未归属的历史，可以折叠（见 task_read）。新的多步工作开始前，用 task_tasks 建一个任务。',
-    createHint: '实质性多步工作开始前，用 task_tasks 建一个任务（同一时间一个 open 根任务，子任务挂在它下面）。',
     timelineAbsent: 'Timeline 未启用：任务归属不可用，对话按未归属间隙记录，折叠照常可用；下面的任务规则不适用。'
-  },
-  change: {
-    created: '+ {task} 新建',
-    updated: '~ {task}：{parts}',
-    status: '状态 {from} → {to}',
-    note: '备注：{text}',
-    noteCleared: '备注：（清除）',
-    title: '标题 → {text}',
-    progress: '进度 {done}/{total}',
   },
   nudge: {
     header: 'Taskline 压缩提示：这是保持上下文精简的效率提醒，不是溢出警告；上下文真的满了会出现更强的警报。把任务已经不再需要的内容折掉——按需要折，不按百分比。',
@@ -351,7 +281,7 @@ const zh = {
     unitSegment: '（同一任务的第 {index}/{count} 段，上一段止于{reason}）',
     unitHead: '（开放任务：折叠到本边界为止的历史——先写任务备注）',
     groupMember: '检查点 seq {seq}：{title}',
-    headsNote: '清单里有开放任务的头部：折它之前，先把已做、已定、未完写进任务备注（task_tasks { id, note }）——备注留在任务上，细节进摘要。',
+    headsNote: '清单里有开放任务的头部：折它之前，先把已做、已定、未完写进任务备注（Timeline 的 note 字段）——备注留在任务上，细节进摘要。',
     segmentReason: { checkpoint: '检查点', regenerated: '宿主重新注入的行', protected: '受保护内容' },
     rest: '更旧的还有 {count} 个可折单元，合计约 {tokens} tokens（task_read 里逐个列出）；任务不再需要时也可以一起折。',
     suggest: '在你的下一步里调用 compress({ units: [{ unitId, summary }] })，和那一步的其它调用放在一起——单独为 compress 停一步，会多付一次整段上下文。折哪些由你判断：当前步骤不再需要的折掉，还要用的留着。相邻的单元尽量在同一次调用中一起压缩：跳过中间某个单元会把一次折叠拆成多次替换。{spec}',
@@ -359,22 +289,6 @@ const zh = {
     fillsGaps: '压缩时跳过的中间单元由引擎一并折叠，返回里列在 engineFolded。',
     autoFoldOff: '硬阈值（{hard}%）以下引擎不会自动折叠：请你自己调用 compress 处理这些单元；到了硬阈值，引擎会不惜代价折叠。',
   },
-  // 侧边栏的暂停与继续，措辞对齐 Timeline 的工作控制。
-  control: {
-    title: 'Taskline · 任务控制',
-    task: '任务：{title}（{id}）· {status}',
-    pause: '请在安全节点用 task_tasks 把这个任务设为 paused，并在备注里写明原因；保留已保存的进度。如果用户还要求了其它工作，请继续处理，否则结束本轮。',
-    resume: '继续这个任务，保留进度：用 task_tasks 把它设为 active（先确认没有阻塞），然后接着做。',
-    start: '开始这个规划中的任务：用 task_tasks 把它设为 active（若还有别的已开始的根任务，先关闭它），然后开始做。',
-    done: '用 task_tasks 把这个任务标记为 done，并在备注里写一句交付了什么；保留已保存的进度。如果用户还要求了其它工作，请继续处理，否则结束本轮。',
-    blocked: '用 task_tasks 把这个任务设为 blocked，并在备注里写明被什么阻塞。',
-    retire: '用 task_tasks 把这个任务设为 retired（终止），并在备注里写明原因；保留已保存的进度。如果用户还要求了其它工作，请继续处理，否则结束本轮。',
-    reopen: '重开这个任务：用 task_tasks 把它设为 active（若还有别的已开始的根任务，先关闭它），从中断处接着做。',
-    reply: '状态变化记在任务上，用户在侧边栏能看到。',
-    names: { pause: '暂停', resume: '继续', start: '开始', done: '完成', blocked: '受阻', retire: '终止', reopen: '重开' },
-  },
-  autoTurn:
-    '用户在你空闲时从侧边栏改了任务。逐条响应：暂停或受阻意味着停止该任务并确认；备注是要照做的指令；完成或终止意味着确认收尾；其它情况简短确认即可。',
 }
 
 export const dictionaries = { en, zh }

@@ -4,13 +4,7 @@
  * The fold is the single source of truth for "what is the tree now": it never
  * invents state, and it is the only place where a task can change status.
  */
-import { isOpenStatus, isStartedStatus, translateLegacyEvent, validateEvent } from './events.js'
-
-function must(tree, id) {
-  const task = tree.tasks.get(id)
-  if (task === undefined) throw new Error(`unknown task: ${id}`)
-  return task
-}
+import { validateEvent } from './events.js'
 
 function emptyTree() {
   return {
@@ -30,29 +24,10 @@ function emptyTree() {
     prunes: [],
     // Tool results stored on arrival (billion-context's CCR).
     ccrs: [],
-    // Divided runs of unattributed conversation (gap-split): the parts stay gaps.
-    gapSplits: [],
-    // Pause and continue the sidebar asked for; the model applies them at its
-    // next safe checkpoint (ADR 0011).
-    requests: [],
     // Records the rules rejected while replaying: surfaced, never fatal.
     issues: [],
     error: null,
   }
-}
-
-function setOpen(tree, task) {
-  if (task.parentTaskId === null) tree.openRootId = task.id
-}
-
-function clearOpen(tree, task) {
-  if (task.parentTaskId === null && tree.openRootId === task.id) tree.openRootId = null
-}
-
-function openChildOf(tree, id) {
-  return tree.order
-    .map((childId) => tree.tasks.get(childId))
-    .find((candidate) => candidate.parentTaskId === id && isOpenStatus(candidate.status))
 }
 
 /** One unit of a fold record: its span, and — when the writer split the checkpoint — its own summary and size. */
@@ -169,172 +144,6 @@ export function foldTaskEvents(events, { foldState = true, surface } = {}) {
   const tree = emptyTree()
   const apply = (event) => {
     switch (event.op) {
-      case 'create': {
-        const task = event.task
-        if (tree.tasks.has(task.id)) throw new Error(`duplicate task id: ${task.id}`)
-        const parentTaskId = task.parentTaskId ?? null
-        if (parentTaskId !== null) {
-          const parent = must(tree, parentTaskId)
-          // A started child needs a started parent (one started branch at a time);
-          // a planned child only needs a parent that is not closed.
-          const started = isStartedStatus(task.status ?? 'active')
-          if (started ? !isStartedStatus(parent.status) : !isOpenStatus(parent.status)) {
-            throw new Error(`parent task is not ${started ? 'started' : 'open'}: ${parentTaskId}`)
-          }
-          if (!task.id.startsWith(`${parentTaskId}.`)) throw new Error(`child id must extend parent id: ${task.id}`)
-        } else if (tree.openRootId !== null && task.status !== 'pending') {
-          // A planned root does not start work; only a started root is exclusive.
-          throw new Error(`cannot create root task ${task.id}: task ${tree.openRootId} is still started`)
-        }
-        const created = {
-          id: task.id,
-          parentTaskId,
-          title: task.title,
-          description: typeof task.description === 'string' ? task.description : '',
-          status: task.status ?? 'active',
-          neverStarted: false,
-          done: null,
-          note: '',
-          details: '',
-          inherited: false,
-          start: task.start,
-          ...(task.end === undefined ? {} : { end: task.end }),
-          // Every [start, end] the task owned: create/reopen opens a segment,
-          // close ends it. A reopened task keeps its earlier segments. A task
-          // that claims an existing range (ADR 0021) is created with its
-          // segment already closed.
-          segments: [{ start: task.start, end: task.end }],
-          foldedRanges: [],
-          splitInto: [],
-        }
-        tree.tasks.set(task.id, created)
-        tree.order.push(task.id)
-        if (isStartedStatus(created.status)) setOpen(tree, created)
-        break
-      }
-      case 'patch': {
-        const task = must(tree, event.id)
-        const changes = event.changes
-        if (!isOpenStatus(task.status) && (changes.status !== undefined || changes.done !== undefined)) {
-          throw new Error(`cannot change status or progress of closed task ${event.id}`)
-        }
-        if (changes.title !== undefined) task.title = changes.title
-        if (changes.description !== undefined) task.description = changes.description
-        if (changes.note !== undefined) task.note = changes.note
-        if (changes.details !== undefined) task.details = changes.details
-        if (changes.done !== undefined) task.done = [...changes.done]
-        if (changes.start !== undefined) {
-          task.start = changes.start
-          if (task.segments.length > 0) task.segments[task.segments.length - 1].start = changes.start
-        }
-        if (changes.status !== undefined) {
-          task.status = changes.status
-          // Only a started root holds the single-root slot.
-          if (task.parentTaskId === null) {
-            if (isStartedStatus(changes.status) && tree.openRootId === null) setOpen(tree, task)
-            else if (!isStartedStatus(changes.status) && tree.openRootId === task.id) clearOpen(tree, task)
-          }
-          settleRequests(tree, task)
-        }
-        break
-      }
-      case 'close': {
-        const task = must(tree, event.id)
-        if (!isOpenStatus(task.status)) throw new Error(`cannot close task ${event.id}: it is ${task.status}`)
-        const openChild = openChildOf(tree, event.id)
-        if (openChild) throw new Error(`cannot close task ${event.id}: open child ${openChild.id}`)
-        // Closing never cascades: every task is closed by its own explicit close.
-        task.status = event.status
-        task.end = event.end
-        if (task.segments.length > 0) task.segments[task.segments.length - 1].end = event.end
-        if (event.neverStarted === true) task.neverStarted = true
-        clearOpen(tree, task)
-        settleRequests(tree, task)
-        break
-      }
-      case 'reopen': {
-        const task = must(tree, event.id)
-        if (isOpenStatus(task.status)) throw new Error(`task is already open: ${event.id}`)
-        if (task.parentTaskId === null && tree.openRootId !== null) {
-          throw new Error(`cannot reopen task ${event.id}: task ${tree.openRootId} is still started`)
-        }
-        if (task.parentTaskId !== null && !isStartedStatus(tree.tasks.get(task.parentTaskId).status)) {
-          throw new Error(`cannot reopen task ${event.id}: parent is not started`)
-        }
-        task.status = 'active'
-        delete task.end
-        // The new segment starts at the reopen itself; a following patch with
-        // `changes.start` (#36) moves it to the exact boundary.
-        const reopenStart = { atSeq: event.atSeq, anchorSeq: event.atSeq }
-        task.start = reopenStart
-        task.segments.push({ start: reopenStart, end: undefined })
-        setOpen(tree, task)
-        settleRequests(tree, task)
-        break
-      }
-      case 'split': {
-        const parent = must(tree, event.parentId)
-        // The parts together are the parent's span: contiguous, in order,
-        // covering it — the model drew the boundary, the engine only checks it.
-        const spans = event.parts
-        for (let index = 0; index < spans.length; index += 1) {
-          const part = spans[index]
-          const id = `${parent.id}.${tree.order.filter((other) => other.startsWith(`${parent.id}.`)).length + 1}`
-          const created = {
-            id,
-            parentTaskId: parent.id,
-            title: part.title,
-            description: typeof part.description === 'string' ? part.description : '',
-            // A part is a closed slice of history: it folds on its own (ADR 0021),
-            // so it is done — inheriting the open parent's status would leave it
-            // un-foldable forever while its span is already ended.
-            status: 'done',
-            neverStarted: false,
-            done: null,
-            note: typeof part.note === 'string' ? part.note : '',
-            details: typeof part.details === 'string' ? part.details : '',
-            inherited: false,
-            start: { atSeq: event.atSeq, anchorSeq: part.fromSeq },
-            end: undefined,
-            segments: [],
-            foldedRanges: [],
-          }
-          // Each part is a closed segment of history: it starts at its first
-          // surface seq and ends at its last, so it folds on its own.
-          created.segments = [{ start: created.start, end: { atSeq: event.atSeq, anchorSeq: part.toSeq } }]
-          created.end = { atSeq: event.atSeq, anchorSeq: part.toSeq }
-          tree.tasks.set(id, created)
-          tree.order.push(id)
-        }
-        // An open parent continues after the last part: its remaining work starts
-        // where the split ends, so the parent never claims the parts twice.
-        if (event.newParentStart !== undefined) {
-          parent.start = event.newParentStart
-          const last = parent.segments[parent.segments.length - 1]
-          if (last !== undefined && last.end === undefined) last.start = event.newParentStart
-        }
-        parent.splitInto = tree.order.filter((other) => other.startsWith(`${parent.id}.`))
-        break
-      }
-      // A divided run of unattributed conversation (ADR 0021): the parts stay
-      // gaps — no task is invented for them.
-      case 'gap-split': {
-        tree.gapSplits.push({
-          gapFromSeq: event.gapFromSeq,
-          gapToSeq: event.gapToSeq,
-          parts: event.parts.map((part) => ({
-            title: part.title,
-            fromSeq: part.fromSeq,
-            toSeq: part.toSeq,
-          })),
-          atSeq: event.atSeq,
-        })
-        break
-      }
-      case 'fork': {
-        for (const id of event.inheritedOpenIds) must(tree, id).inherited = true
-        break
-      }
       case 'fold':
         attachFold(tree, event)
         break
@@ -380,32 +189,15 @@ export function foldTaskEvents(events, { foldState = true, surface } = {}) {
       case 'nudge-defer':
         tree.defers.push({ atSeq: event.atSeq, reason: event.reason })
         break
-      case 'request': {
-        must(tree, event.id)
-        if (!['pause', 'resume', 'start', 'done', 'blocked', 'retire', 'reopen'].includes(event.action)) throw new TypeError(`invalid request action: ${String(event.action)}`)
-        // A newer request for the same task replaces what was still waiting on it.
-        for (const request of tree.requests) {
-          if (request.id === event.id && request.outcome === 'pending') request.outcome = 'superseded'
-        }
-        tree.requests.push({ id: event.id, action: event.action, text: event.text, atSeq: event.atSeq, ...(event.at === undefined ? {} : { at: event.at }), delivery: 'pending', outcome: 'pending' })
-        break
-      }
-      case 'request-delivery': {
-        const request = tree.requests.find((entry) => entry.atSeq === event.requestAt)
-        if (request !== undefined) request.delivery = event.delivery
-        break
-      }
-    }
+  }
   }
   for (const raw of events) {
-    const event = translateLegacyEvent(raw)
-    if (event === null || typeof event !== 'object') continue
     try {
-      validateEvent(event)
-      apply(event)
+      validateEvent(raw)
+      apply(raw)
     } catch (error) {
       if (!(error instanceof Error)) throw error
-      const issue = { op: String(event.op), id: event.id ?? event.task?.id ?? null, message: error.message }
+      const issue = { op: String(raw.op), id: raw.id ?? raw.task?.id ?? null, message: error.message }
       tree.issues.push(issue)
       tree.error = error.message
     }

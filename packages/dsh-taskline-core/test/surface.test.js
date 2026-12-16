@@ -4,8 +4,6 @@ import test from 'node:test'
 import { foldTaskEvents } from '../src/model/index.js'
 import { cacheLedger, rebilledByFold } from '../src/fold/cost.js'
 import { anchorOf, judgeEvents, surfaceHistory, surfaceOf, turnStatus } from '../src/model/surface.js'
-import { tasklineProjection } from '../src/projection/index.js'
-import { tasklineWire } from '../src/projection/view.js'
 import { texts } from '../src/host/i18n.js'
 import { taskStateText } from '../src/host/state-text.js'
 
@@ -59,21 +57,6 @@ test('the surface model keeps every node in surface order, replacements included
   assert.equal(surfaceHistory([node(1, 'user/message'), replace(2, 'user/message', 1, 7, { kind: 'x' })]), null)
 })
 
-test('a turn undone by another plugin leaves the tree, the ledger and the root slot; the log keeps its events', () => {
-  const events = [
-    create(3, 't-1', 2), close(5, 't-1', 5), fold(8, 'c1', 't-1'),
-    create(7, 't-2', 6),
-    { seq: 9, op: 'nudge', pressure: 0.7, atSeq: 9 },
-  ]
-  const { effective, undoneFolds } = judgeEvents(events, surfaceOf(LOG))
-  // t-2 was created in the rewound turn: the model has no memory of it, so it is not in force.
-  assert.deepEqual(effective.map((event) => event.op), ['create', 'close', 'fold', 'nudge'])
-  assert.deepEqual(undoneFolds, [])
-  const tree = foldTaskEvents(effective)
-  assert.deepEqual(tree.order, ['t-1'])
-  assert.equal(tree.openRootId, null)
-})
-
 test('a taskline fold summary stands in for the turn it folded; a foreign checkpoint does not', () => {
   const surface = surfaceOf(LOG)
   assert.equal(turnStatus(surface, 4, null), 'represented')
@@ -123,68 +106,6 @@ test('a marker that replaced a single node is a rewind, not an in-place rewrite'
   const surface = surfaceOf([...LOG, node(12, 'user/message'), rewind(13, 12, 12)])
   assert.equal(turnStatus(surface, 12, new Set()), 'void')
   assert.equal(turnStatus(surface, 11, new Set()), 'live')
-})
-
-test('the projection follows the surface: an undone turn drops out of the wire, and an unchanged view keeps its reference', () => {
-  const projection = tasklineProjection()
-  projection.stateSchema.parse({ events: [], surface: { nodes: [], order: [], shadow: {}, meta: {} } })
-  let state = projection.init()
-  const records = new Map([[3, create(3, 't-1', 2)], [5, close(5, 't-1', 5)], [7, create(7, 't-2', 6)], [8, fold(8, 'c1', 't-1')]])
-  for (const event of LOG) {
-    state = projection.apply(state, event)
-    const record = records.get(event.seq)
-    if (record !== undefined) state = projection.apply(state, { seq: event.seq, type: 'plugin:taskline/event', data: record })
-  }
-  const view = projection.wire.view(state)
-  projection.wire.viewSchema.parse(view)
-  assert.deepEqual(view.tasks.map((task) => task.id), ['t-1'])
-  assert.equal(view.openRootId, null)
-  // A further surface event that undoes nothing keeps the very same view object.
-  const next = projection.apply(projection.apply(state, node(12, 'user/message')), node(13, 'assistant/message'))
-  assert.equal(projection.wire.view(next), view)
-})
-
-test('a compaction DSH ran without us is shown as external and never counted as our saving', () => {
-  const projection = tasklineProjection()
-  let state = projection.init()
-  // Turn 1 (2–3) folded by the harness itself: a checkpoint with no taskline fold record.
-  for (const event of LOG) state = projection.apply(state, event)
-  state = projection.apply(state, { seq: 3, type: 'plugin:taskline/event', data: create(3, 't-1', 2) })
-  const view = projection.wire.view(state)
-  const external = view.folds.filter((fold) => fold.by === 'external')
-  assert.equal(external.length, 1)
-  assert.equal(external[0].counted, false)
-  assert.equal(external[0].atSeq, 8)
-  // The range it replaced rides along, so the page can name it.
-  assert.deepEqual([external[0].fromSeq, external[0].toSeq], [4, 5])
-  // Ours is absent: ct of the ledger stays ours, nothing claims a saving.
-  assert.equal(view.folds.filter((fold) => fold.by !== 'external').length, 0)
-  assert.equal(external[0].tokens, 0)
-  assert.equal(external[0].afterTokens, null)
-  // The schema requires tier and rebilled of every row: without them the whole
-  // projection fails to parse and the session cannot load (cefd40c regression).
-  assert.equal(external[0].tier, 1)
-  assert.equal(external[0].rebilled, null)
-})
-
-test('the task guidance says the unit is the task: fold whole, close without a size check, split by work', () => {
-  for (const locale of ['en', 'zh']) {
-    const t = texts(locale)
-    // The ceiling is gone: no placeholder, no literal 40000.
-    assert.doesNotMatch(t.tools.task_tasks, /\{unitLimit\}/)
-    assert.doesNotMatch(t.tools.task_tasks, /\b40000\b/)
-    assert.doesNotMatch(t.tools.task_read, /\{unitLimit\}/)
-    // splits remain, as an optional by-work division.
-    assert.match(t.tools.task_tasks, /2 to 16|2 到 16/)
-  }
-  // ADR 0021 (2026-12-15): the unit is the task; closing checks no size; the
-  // open task's head folds with the note written first.
-  assert.match(texts('en').tools.task_tasks, /splits still divides a task \(or a run\) by WORK/)
-  assert.match(texts('en').tools.task_tasks, /closing checks no size/)
-  assert.match(texts('en').tools.task_tasks, /fold its head: the plan offers the head with its boundary/)
-  assert.match(texts('zh').tools.task_tasks, /splits 仍然按工作来拆/)
-  assert.match(texts('zh').tools.task_tasks, /关闭也不检查大小/)
-  assert.match(texts('zh').tools.task_read, /先写任务备注/)
 })
 
 test('the injected state names the summaries the model can no longer see', () => {
@@ -244,77 +165,4 @@ test('the cache ledger splits every miss into new content, the re-bill of a rewr
   assert.deepEqual([expired.newContent, expired.compRepay, expired.other], [6_000, 0, 20_000])
   // Nothing kept: nothing to say.
   assert.deepEqual(cacheLedger([], []), { requests: 0, input: 0, cached: 0, hitRate: null, newContent: 0, compRepay: 0, other: 0, compShare: null })
-})
-
-test('the wire carries each fold\'s re-bill, and a later request that changes nothing keeps the view object', () => {
-  const projection = tasklineProjection()
-  const request = (seq, uncached) => ({ seq, type: 'assistant/message', surfaceOp: 'append', data: { role: 'assistant', content: [], usage: { inputTokens: uncached, outputTokens: 10, cacheReadTokens: 1000 } } })
-  let state = projection.init()
-  const records = new Map([[3, create(3, 't-1', 2)], [5, close(5, 't-1', 5)], [8, fold(8, 'c1', 't-1')]])
-  const log = [
-    node(1, 'system/message'),
-    node(2, 'user/message'), request(3, 500),
-    node(4, 'user/message'), request(5, 700),
-    checkpoint(8, 4, 5, 'c1'),
-  ]
-  for (const event of log) {
-    state = projection.apply(state, event)
-    const record = records.get(event.seq)
-    if (record !== undefined) state = projection.apply(state, { seq: event.seq, type: 'plugin:taskline/event', data: record })
-  }
-  // The fold landed, no request followed: unknown.
-  assert.equal(projection.wire.view(state).folds[0].rebilled, null)
-  projection.wire.viewSchema.parse(projection.wire.view(state))
-  // The request after the fold re-billed 41,000 beyond the previous growth.
-  const after = projection.apply(projection.apply(state, node(10, 'user/message')), request(11, 41700))
-  const view = projection.wire.view(after)
-  assert.equal(view.folds[0].rebilled, 41000)
-  projection.wire.viewSchema.parse(view)
-  // A request that follows changes no fold's re-bill, only the ledger: a new view
-  // object; read again without a new event, the very same object.
-  const later = projection.apply(projection.apply(after, node(12, 'user/message')), request(13, 900))
-  assert.equal(projection.wire.view(later).folds[0].rebilled, 41000)
-  assert.notEqual(projection.wire.view(later), view)
-  assert.equal(projection.wire.view(later), projection.wire.view(later))
-})
-
-// The wire schema IS the contract: the host parses the view with it before the
-// client sees anything, and zod strips what the schema does not declare. A
-// field the view builds but the schema omits never reaches the sidebar — the
-// "discarded" tag, the T2/T3 badge and the split chip rendered from fields that
-// were silently dropped. This asserts the round trip field by field.
-test('every field the wire view builds survives the schema parse', () => {
-  const t = (id, parentTaskId, title, seq) => ({ id, parentTaskId, title, start: { atSeq: seq, anchorSeq: seq } })
-  const wire = tasklineWire([
-    { seq: 2, op: 'create', task: t('t-1', null, 'parent', 2) },
-    { seq: 3, op: 'create', task: t('t-1.1', 't-1', 'part one', 3) },
-    { seq: 5, op: 'close', id: 't-1.1', atSeq: 5, status: 'done', end: { atSeq: 5, anchorSeq: 5 } },
-    { seq: 6, op: 'close', id: 't-1', atSeq: 6, status: 'done', end: { atSeq: 6, anchorSeq: 6 }, note: 'closed' },
-    { seq: 7, op: 'split', parentId: 't-1', parts: [{ title: 'part one', fromSeq: 3, toSeq: 5 }, { title: 'part two', fromSeq: 6, toSeq: 6 }] },
-    // A discarded fold (small unit, no summary) and a tier-2 distillation.
-    { seq: 9, op: 'fold', atSeq: 9, by: 'model', unit: { id: 't-1.1', kind: 'task', taskId: 't-1.1', title: 'part one', fromSeq: 3, toSeq: 5, tokens: 40, afterTokens: 2, by: 'model', discarded: true }, tokens: 40, afterTokens: 2, summary: '', tier: 1 },
-    { seq: 11, op: 'fold', atSeq: 11, by: 'engine', unit: { id: 'fold-1', kind: 'summary-group', fromSeq: 8, toSeq: 9, tokens: 30, afterTokens: 5, by: 'engine' }, tokens: 30, afterTokens: 5, summary: 'distilled', tier: 2 },
-    { seq: 13, op: 'ccr', atSeq: 13, seq: 4, taskId: 't-1', chars: 900 }
-  ], undefined, undefined, undefined, [{ seq: 8, compactionId: 'c-1', fromSeq: 4, toSeq: 5 }])
-  const projection = tasklineProjection()
-  const out = projection.wire.viewSchema.parse(wire)
-  const before = (id) => wire.tasks.find((task) => task.id === id)
-  const after = (id) => out.tasks.find((task) => task.id === id)
-  // The fixture is sound before the parse says anything: the parent is split
-  // into two parts, and the part's fold lies inside the tier-2 distillation.
-  assert.ok(before('t-1').splitInto.includes('t-1.2') && before('t-1').splitInto.includes('t-1.3'), 'the split names the parts it created')
-  assert.equal(before('t-1.1').distilledInto, 'fold-1')
-  for (const id of ['t-1', 't-1.1']) {
-    assert.deepEqual(after(id).segments, before(id).segments, `task.segments reaches the client (${id})`)
-    assert.deepEqual(after(id).splitInto, before(id).splitInto, `task.splitInto reaches the client (${id})`)
-    assert.equal(after(id).distilledInto, before(id).distilledInto, `task.distilledInto reaches the client (${id})`)
-  }
-  const folds = out.folds
-  assert.equal(folds.find((fold) => fold.unitId === 'fold-1').tier, 2, 'fold.tier reaches the client')
-  assert.equal(folds.find((fold) => fold.unitId === 't-1.1').units[0].discarded, true, 'unit.discarded reaches the client')
-  assert.deepEqual(out.ccrs, wire.ccrs, 'view.ccrs reaches the client')
-  assert.equal(out.ccrs.length, 1)
-  const external = folds.find((fold) => fold.kind === 'external')
-  assert.equal(external.tier, 1, 'external.tier reaches the client')
-  assert.equal(external.rebilled, null, 'external.rebilled reaches the client')
 })

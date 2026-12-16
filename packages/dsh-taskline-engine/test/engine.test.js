@@ -523,7 +523,7 @@ test('an exempt tool result inside the protected window folds alone: no span run
   assert.deepEqual(takeBatch(all, 100000, all).batch.map((entry) => entry.id), ['t-1', 't-2', 'tool-19'])
 })
 
-test('a fold record may cover a batch: every unit is validated and credited to its task', () => {
+test('a fold record may cover a batch: every unit is validated; 0.2 task events surface as issues (§6.7)', () => {
   const B = (anchorSeq) => ({ atSeq: anchorSeq, anchorSeq })
   const tree = foldTaskEvents([
     { op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } },
@@ -538,12 +538,11 @@ test('a fold record may cover a batch: every unit is validated and credited to i
       ],
     },
   ])
-  assert.deepEqual(tree.issues, [])
+  // §6.7: the 0.2 task events that used to feed the tree are refused now, and
+  // the refusal is surfaced as issues — never fatal to the fold record itself.
+  assert.deepEqual(tree.issues.map((issue) => issue.op), ['create', 'create', 'close'])
   assert.equal(tree.folds.length, 1)
   assert.equal(tree.folds[0].units.length, 2)
-  assert.deepEqual(tree.tasks.get('t-1').foldedRanges.map((range) => range.unitId), ['t-1#2'])
-  assert.deepEqual(tree.tasks.get('t-1.2').foldedRanges.map((range) => range.unitId), ['t-1.2'])
-  assert.equal(tree.tasks.get('t-1.2').foldState, 'full')
   const empty = foldTaskEvents([{ op: 'fold', by: 'engine', atSeq: 61, tokens: 1, afterTokens: 1, unit: { id: 'x', kind: 'task', fromSeq: 1, toSeq: 2 }, units: [] }])
   assert.match(empty.issues[0].message, /at least one unit/)
   assert.equal(empty.folds.length, 0)

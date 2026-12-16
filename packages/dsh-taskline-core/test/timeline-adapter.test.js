@@ -226,11 +226,12 @@ test('buildTree merges the derived tree beside the engine records, ids past the 
   ]
   const session = sessionOf(log, [0, 5])
   const merged = buildTree(session)
-  assert.equal(merged.tasks.get('t-1').status, 'done', 'the engine\'s own task stays')
+  // §6.7: 0.2 task events are gone — the old task does not survive; its fold record does.
   assert.equal(merged.folds.length, 1, 'fold records keep landing')
-  const fresh = merged.tasks.get('t-2')
-  assert.notEqual(fresh, undefined, 'the timeline root continues past t-1')
+  // With no old task left, the derived root takes the first number.
+  const fresh = merged.tasks.get('t-1')
+  assert.notEqual(fresh, undefined, 'the derived root is numbered past the engine records')
   assert.equal(fresh.title, 'fresh')
   assert.notEqual(fresh.foldState, undefined, 'foldState is computed for merged tasks too')
-  assert.equal(merged.openRootId, 't-2')
+  assert.equal(merged.openRootId, 't-1')
 })

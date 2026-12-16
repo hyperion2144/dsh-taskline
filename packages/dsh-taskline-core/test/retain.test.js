@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import { foldTaskEvents, validateEvent } from '../src/model/index.js'
 import { FORCED_KIND, pressureLines, retainUnits } from '../src/units/index.js'
-import { tasklineWire } from '../src/projection/index.js'
 
 const B = (anchorSeq) => ({ atSeq: anchorSeq, anchorSeq })
 
@@ -150,45 +149,3 @@ test('forced units are cut where a tool pair closes, and a unit nested in anothe
   const straddling = retainUnits({ ...s, taskAt, units: [unit('t-1', 5, 9)], level: 'share', contextWindow: 125 })
   assert.deepEqual(straddling.units.map((entry) => entry.id), ['forced-2'])
 })
-
-test('a prune is a taskline record: validated, listed under its task, and on the wire', () => {
-  assert.doesNotThrow(() => validateEvent({ op: 'prune', atSeq: 50, seq: 30, taskId: 't-1', tool: 'read', before: 20000, after: 5200 }))
-  assert.throws(() => validateEvent({ op: 'prune', atSeq: 50 }), /prune.seq is required/)
-  assert.throws(() => validateEvent({ op: 'prune', atSeq: 50, seq: 'x' }), /prune.seq is required/)
-  assert.throws(() => validateEvent({ op: 'prune', atSeq: 50, seq: 30, taskId: 'nope' }), /invalid prune taskId/)
-  assert.throws(() => validateEvent({ op: 'prune', atSeq: 50, seq: 30, before: 'many' }), /prune.before must be a number/)
-  const tree = foldTaskEvents([
-    { op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } },
-    { op: 'prune', atSeq: 50, seq: 30, taskId: 't-1', tool: 'read', before: 20000, after: 5200 },
-    { op: 'prune', atSeq: 60, seq: 40 },
-  ])
-  assert.deepEqual(tree.issues, [])
-  assert.deepEqual(tree.prunes, [
-    { seq: 30, taskId: 't-1', tool: 'read', before: 20000, after: 5200, atSeq: 50 },
-    { seq: 40, taskId: null, tool: null, before: null, after: null, atSeq: 60 },
-  ])
-  // A pruned result does not fold its task, and does not count as a fold.
-  assert.equal(tree.tasks.get('t-1').foldState, 'none')
-  assert.equal(tree.folds.length, 0)
-  const wire = tasklineWire([
-    { op: 'prune', atSeq: 50, seq: 30, taskId: 't-1', tool: 'read', before: 20000, after: 5200 },
-    { op: 'prune', atSeq: 60, seq: 40 },
-  ])
-  assert.deepEqual(wire.prunes.map((entry) => entry.seq), [40, 30])
-  assert.deepEqual(tasklineWire([{ op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } }]).prunes, [])
-})
-
-test('a truncated unit is recorded as such, and rejected when the flag is not a boolean', () => {
-  const base = { op: 'fold', by: 'engine', atSeq: 61, tokens: 5000, afterTokens: 400, summary: 's', compactionId: 'c1', unit: { id: 't-1#2', kind: 'task-segment', taskId: 't-1', fromSeq: 2, toSeq: 29 } }
-  assert.doesNotThrow(() => validateEvent({ ...base, unit: { ...base.unit, truncated: true } }))
-  assert.throws(() => validateEvent({ ...base, unit: { ...base.unit, truncated: 'yes' } }), /unit truncated must be a boolean/)
-  const tree = foldTaskEvents([
-    { op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } },
-    { ...base, unit: { ...base.unit, truncated: true } },
-  ])
-  assert.equal(tree.folds[0].units[0].truncated, true)
-  assert.equal(tasklineWire([{ op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } }, { ...base, unit: { ...base.unit, truncated: true } }]).folds[0].units[0].truncated, true)
-  // The forced span is a unit kind of its own.
-  assert.doesNotThrow(() => validateEvent({ ...base, unit: { id: 'forced-8', kind: FORCED_KIND, fromSeq: 8, toSeq: 9 } }))
-})
-

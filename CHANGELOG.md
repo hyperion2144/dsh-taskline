@@ -3,6 +3,7 @@
 ## [0.3.0]（未发布）
 ### Added
 
+- 删减 0.2 任务模型：task_tree / task_tasks 工具、侧边栏任务操作与控制请求、认领与拆分、fork 标记、投影与旧界面随 Timeline 适配一并移除；task_read 收窄为单元查询，状态行只报违规、折叠提醒与降级提示。
 - Timeline 适配层：从 Timeline 写进会话日志的树记录推导出任务树（t- 编号、分段、状态与备注），折叠、取回与状态行原样消费推导结果；Timeline 不在运行时，断流任务的进行段在其最后一次被观察处闭合；没有 Timeline 记录的会话仍走原有任务记录。
 - Timeline 折叠试验脚本：`scripts/verify/s4-fold-trial.mjs` 从会话日志判定模型驱动的 compress→fold→recall 全链（by 标记、归属、重叠、取回非空），`scripts/verify/timeline-fold-trial.sh` 在隔离宿主驱动场景。
 - Timeline 任务纪律约束层：系统提示词新增纪律节（同一时间只有一个任务进行中、切换先暂停、做完当轮设 done 并写 note、一次调用只改一个任务状态；Timeline 插件缺席时整节不注入），`timeline_tasks` 守卫拒绝破坏归属的调用（两个叶子同时进行、待开始直接完成、新任务带完成；退役不受限，组任务不算叶子），状态行在树上有多个进行中叶子时点名提醒；新增设置 `tasks.guard`、`tasks.autoEnableTimeline`。
