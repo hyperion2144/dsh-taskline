@@ -41,6 +41,7 @@ const taskSchema = z.object({
   // would replace. Null once any part of the task has been folded (the fold
   // record carries its before/after).
   sizeTokens: z.number().nullable(),
+  timelineId: z.string().nullable(),
   // Every [start, end] the task owned; a reopened task has several (view.js).
   segments: z.array(z.object({ startSeq: z.number(), endSeq: z.number().nullable() })),
   // The subtasks a split created (ADR 0021): the fold page names them.

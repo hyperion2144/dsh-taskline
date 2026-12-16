@@ -94,6 +94,9 @@ export function timelineTasksOf(session, { baseRoot = 0 } = {}) {
       })
       const created = {
         id,
+        // Kept for the wire: the enhanced Timeline panel keys its fold badges
+        // by the Timeline task id, not by taskline's derived number.
+        timelineId,
         parentTaskId,
         title: task.info.title,
         description: task.info.description,

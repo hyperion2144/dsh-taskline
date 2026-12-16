@@ -14,6 +14,10 @@ const EMPTY = Object.freeze({ openRootId: null, tasks: [], folds: [], recalls: [
 function taskView(task, distilled = undefined, sizeTokens = null) {
   return {
     id: task.id,
+    // The Timeline task id this taskline number was derived from (0.3.0): the
+    // enhanced Timeline panel keys its fold badges by it. Absent for
+    // taskline's own records (legacy sessions, gaps).
+    timelineId: task.timelineId ?? null,
     parentTaskId: task.parentTaskId,
     title: task.title,
     description: task.description ?? '',

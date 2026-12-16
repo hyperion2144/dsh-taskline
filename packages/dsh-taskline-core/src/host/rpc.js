@@ -5,7 +5,7 @@
  */
 import { foldTaskEvents, planPatches } from '../model/index.js'
 import { planControl } from './control.js'
-import { appendEvent, readEvents, surfaceFor } from '../records.js'
+import { appendEvent, readEvents, surfaceFor, buildTree } from '../records.js'
 import { boundariesFor } from './tools.js'
 import { taskSummary } from './summary.js'
 
@@ -42,8 +42,25 @@ export function handleTasklineRpc(deps) {
       // shows the inherited chip before its first turn.
       deps.markFork?.(session)
       switch (method) {
-        case 'read':
-          return { ok: true, value: { tasks: taskSummary(tree()).tasks, openRootId: tree().openRootId, pressure: await deps.pressureOf(session), timeline: deps.timelinePresent?.() !== false } }
+        case 'read': {
+        // buildTree (not the bare foldTaskEvents) so the engine's own records —
+        // folds, recalls, CCR stores — ride along: the enhanced Timeline panel
+        // renders the per-task fold badges and summaries from them.
+        const full = buildTree(session)
+        const folds = full.folds
+          .flatMap((fold) => (Array.isArray(fold.units) ? fold.units : []))
+          .slice(-200)
+          .map((unit) => ({
+            unitId: unit.id,
+            taskId: unit.taskId ?? null,
+            title: unit.title ?? '',
+            kind: unit.kind ?? 'task',
+            tokens: unit.tokens ?? 0,
+            by: unit.by ?? 'model',
+            summary: typeof unit.summary === 'string' ? unit.summary : '',
+          }))
+        return { ok: true, value: { tasks: taskSummary(full).tasks, openRootId: full.openRootId, pressure: await deps.pressureOf(session), timeline: deps.timelinePresent?.() !== false, folds } }
+      }
         case 'patch': {
           const events = planPatches(tree(), payload?.patches ?? [], {
             atSeq: session.seq,

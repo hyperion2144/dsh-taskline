@@ -6,6 +6,9 @@ export const CLOSED_TASKS_LIMIT = 20
 function taskRow(task) {
   return {
     id: task.id,
+    // The Timeline task id the number was derived from (0.3.0): the enhanced
+    // Timeline panel keys its fold badges by it.
+    timelineId: task.timelineId ?? null,
     title: task.title,
     status: task.status,
     parentTaskId: task.parentTaskId,
