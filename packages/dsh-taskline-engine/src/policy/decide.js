@@ -25,7 +25,13 @@
  * @returns null (quiet) or `{ tier, emergency, escalation, reason }`
  * @param options.lastNudge the last nudge record (its `totalTokens` is the level when it was sent)
  * @param options.levelAfter the lowest level the context has stood at since that nudge (nudge/state.js); growth and the bands measure from min(totalTokens, levelAfter)
- */
+*/
+
+import { NUDGE_MAJOR } from '../nudge/state.js'
+
+// billion-context nudge.minContextLimitPct (0.45): the nudge fires only when
+// usage has reached this share of the window.
+const MIN_CONTEXT_PCT = 0.45
 export function decideNudge({ lines, usage, growth = 0, firstSight = false, nudgeShown = false, lastNudge = null, levelAfter = undefined, count = 0, masses, settings, t1Stalled = false, estimateStreak = 0 }) {
   if (lines.bandTokens === null || usage === null) return null
   // usage arrives as a ratio of the window; the bands are token counts.
@@ -45,9 +51,10 @@ export function decideNudge({ lines, usage, growth = 0, firstSight = false, nudg
   // was sent (review #116). A fold after the nudge brings the total down; the
   // space it freed has to fill before another reminder, so growth counts from
   // the low point — `growth` already does (engine.js, review #113) — and a band
-  // counts as newly entered from the same baseline. A record from before the
-  // total was kept has no `totalTokens`: its baseline is the low point alone.
-  if (nudgeShown) {
+  // A reminder left by another major version (0.2.x on a session upgraded in
+  // place) names units that no longer exist in the current plan; its silence
+  // rules must not gate the new version's first reminder (PR review).
+  if (nudgeShown && Number(lastNudge?.major) === NUDGE_MAJOR) {
     const sentAt = Number(lastNudge?.totalTokens)
     const low = Number.isFinite(levelAfter) && levelAfter > 0 ? levelAfter : Number.NaN
     const baseline = Number.isFinite(sentAt) && sentAt > 0 ? (Number.isFinite(low) ? Math.min(sentAt, low) : sentAt) : low
@@ -93,6 +100,11 @@ export function decideNudge({ lines, usage, growth = 0, firstSight = false, nudg
     }
   }
 
+  // billion-context firstSightMassReady (#194): the nudge fires only when
+  // usage has reached minContextLimitPct (45% of the window) — the context
+  // must be meaningfully full before the reminder fires, not on the first
+  // few percent of a fresh session (PR review, 2026-12-17).
+  if (used < lines.contextWindow * MIN_CONTEXT_PCT) return null
   // Growth gate: a real step of growth since the last nudge's low-water mark.
   if (growth < lines.growthFloorTokens && !firstSight) return null
   // The tier-1 channel proven not to drain: a qualified distillation tier may

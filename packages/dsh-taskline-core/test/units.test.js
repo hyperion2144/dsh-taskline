@@ -1,7 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { foldTaskEvents } from '../src/model/index.js'
+// Fixture shim: 0.3.0 dropped the 0.2 task-event ops (Timeline derives the
+// tree), but these tests describe task layouts as events. This tiny local fold
+// builds the same tree shape from them; the production fold only knows the
+// engine's own records now (ADR timeline §6.7).
+const foldTaskEvents = (events) => {
+  const tasks = new Map()
+  const order = []
+  for (const event of events) {
+    if (event.op === 'create') {
+      const status = event.task.status ?? 'active'
+      const started = status === 'active' || status === 'paused' || status === 'blocked'
+      tasks.set(event.task.id, { ...event.task, status, segments: started ? [{ start: event.task.start }] : [], foldedRanges: [], splitInto: [] })
+      order.push(event.task.id)
+    }
+    if (event.op === 'patch' && event.changes?.status !== undefined) {
+      const task = tasks.get(event.id)
+      if (task === undefined) continue
+      task.status = event.changes.status
+      if (event.changes.start !== undefined) task.start = event.changes.start
+      if (['active', 'paused', 'blocked'].includes(event.changes.status)) task.segments.push({ start: event.changes.start ?? task.start })
+    }
+    if (event.op === 'reopen') {
+      const task = tasks.get(event.id)
+      if (task === undefined) continue
+      task.status = 'active'
+      task.start = { atSeq: event.atSeq, anchorSeq: event.atSeq }
+      task.segments.push({ start: task.start })
+    }
+    if (event.op === 'close') {
+      const task = tasks.get(event.id)
+      if (task === undefined) continue
+      task.status = event.status
+      task.end = event.end
+      if (event.neverStarted !== true) task.segments = [{ start: task.start, end: event.end }]
+    }
+  }
+  return { tasks, order, openRootId: null, folds: [], foldedSpans: [], replaced: null, recalls: [], nudges: [], defers: [], prunes: [], ccrs: [], issues: [], error: null }
+}
 import { planUnits, protectedWindow, recommendUnits, unitIndex } from '../src/units/index.js'
 
 const B = (anchorSeq) => ({ atSeq: 1, anchorSeq })

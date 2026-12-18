@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { estimateTokens, originalText, searchUnits, selectSnippets, spanMessages, spanPositions, surfaceText } from '../src/recall/index.js'
-import { tasklineWire } from '../src/projection/index.js'
 
 test('snippets are ranked by hits, cut to length, and capped', () => {
   const messages = [
@@ -87,18 +86,6 @@ test('a search locates the folded units a query lives in, appending nothing', ()
 test('token estimate counts CJK characters whole', () => {
   assert.equal(estimateTokens('abcdef'), 2)
   assert.equal(estimateTokens('中文'), 2)
-})
-
-test('the wire view translates v0.1 records and surfaces rejected records as issues, not errors', () => {
-  // A lone v0.1 close for an unknown task is dropped (no v0.2 counterpart to act on).
-  assert.deepEqual(tasklineWire([{ op: 'compact', backend: 'bili', outcome: 'ok' }]), { openRootId: null, tasks: [], folds: [], recalls: [], nudges: [], prunes: [], ccrs: [], requests: [], issues: [], error: null })
-  const broken = tasklineWire([{ op: 'create', task: { id: 't-1', parentTaskId: null, title: 'a', start: { atSeq: 1, anchorSeq: 1 } } }, { op: 'patch', id: 't-9', atSeq: 2, changes: { title: 'x' } }])
-  assert.equal(broken.error, null)
-  assert.match(broken.issues[0].message, /unknown task/)
-  assert.equal(broken.tasks.length, 1)
-  const ok = tasklineWire([{ op: 'create', task: { id: 't-1', parentTaskId: null, title: 'a', start: { atSeq: 1, anchorSeq: 1 } } }])
-  assert.equal(ok.tasks[0].status, 'active')
-  assert.equal(ok.openRootId, 't-1')
 })
 
 test('turn layout and event lookup come from the loaded snapshot, not per-seq eventAt', async () => {

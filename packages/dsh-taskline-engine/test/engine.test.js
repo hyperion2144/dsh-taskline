@@ -31,7 +31,7 @@ test('the rename hook swaps the stock engine inside nested preset rows', () => {
 
 test('decideNudge: the growth gate names tier 1, the bands bypass it, the count triggers distill, and a nudge in context keeps quiet', () => {
   const lines = pressureLines({ contextWindow: 1_000_000 })
-  const base = { lines, settings: { compress: { tiers: true, tier2Trigger: 1000, tier3Trigger: 2000, maxEstimateHoldRounds: 2 } }, usage: 0.5, growth: 30_000 }
+  const base = { lines, settings: { compress: { tiers: true, tier2Trigger: 1000, tier3Trigger: 2000, maxEstimateHoldRounds: 2 } }, usage: 0.72, growth: 30_000 }
   const masses = (t1, t2 = 0, t3 = 0, counts = { 1: 0, 2: 0 }) => ({ t1, t2, t3, counts })
   const call = (over = {}) => decideNudge({ ...base, masses: masses(60_000), ...over })
   // Below the growth floor: quiet.
@@ -39,27 +39,29 @@ test('decideNudge: the growth gate names tier 1, the bands bypass it, the count 
   // A step of growth with tier-1 mass worth folding: tier 1.
   assert.equal(call().tier, 1)
   // A nudge still unanswered: small growth (under one 50k step) stays quiet.
-  assert.equal(call({ nudgeShown: true, lastNudge: { tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }), null)
-  assert.equal(call({ usage: 0.53, nudgeShown: true, lastNudge: { tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }), null)
+  assert.equal(call({ nudgeShown: true, lastNudge: { major: 3, tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }), null)
+  // A reminder left by another major (0.2.x on an upgraded session) is treated as handled: the current version re-judges at once.
+  assert.equal(call({ nudgeShown: true, lastNudge: { tier: 1, totalTokens: 500_000 } }).tier, 1)
+  assert.equal(call({ usage: 0.55, nudgeShown: true, lastNudge: { major: 3, tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }), null)
   // The context grew a whole growth step (50k) since that nudge: one reminder
   // goes out again with the current picture.
-  assert.equal(call({ usage: 0.56, growth: 50_000, nudgeShown: true, lastNudge: { tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }).tier, 1)
+  assert.equal(call({ usage: 0.75, growth: 50_000, nudgeShown: true, lastNudge: { major: 3, tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }).tier, 1)
   // Newly entering the pressure band speaks again; an outstanding distillation
   // nudge stays quiet below the bands without touching `tiers` before its
   // declaration (review #114).
-  assert.equal(call({ usage: 0.8, masses: masses(10_000, 90_000), nudgeShown: true, lastNudge: { tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }).tier, 2)
-  assert.equal(call({ nudgeShown: true, lastNudge: { tier: 2, totalTokens: 500_000, pendingTier: 10_000, count: 1 } }), null)
+  assert.equal(call({ usage: 0.8, masses: masses(10_000, 90_000), nudgeShown: true, lastNudge: { major: 3, tier: 1, totalTokens: 500_000, pendingT1: 10_000, count: 1 } }).tier, 2)
+  assert.equal(call({ nudgeShown: true, lastNudge: { major: 3, tier: 2, totalTokens: 500_000, pendingTier: 10_000, count: 1 } }), null)
   // Review #116: the re-send baseline is the nudge's low-water level, not the
   // total when it was sent. The arithmetic of the report: a nudge at 388k, a
   // fold down to 244k, then growth. The space the fold freed has to fill
   // before another reminder — measured from the low point.
-  const afterFold = { tier: 1, totalTokens: 388_106, pendingT1: 10_000, count: 1 }
+  const afterFold = { major: 3, tier: 1, totalTokens: 788_106, pendingT1: 10_000, count: 1 }
   const at = (totalTokens, growth) => call({ usage: totalTokens / 1_000_000, growth, nudgeShown: true, lastNudge: afterFold })
-  // 244k + 30k = 274k: growth 30k, still 114k under the nudge's own total.
-  assert.equal(at(274_000, 30_000), null)
-  // 244k + 50k = 294k: a whole step of growth past the low point speaks again,
+  // 644k + 30k = 674k: growth 30k, still 114k under the nudge's own total.
+  assert.equal(at(674_000, 30_000), null)
+  // 644k + 50k = 694k: a whole step of growth past the low point speaks again,
   // although the context is still 94k below where the nudge was sent.
-  assert.equal(at(294_000, 50_000)?.tier, 1)
+  assert.equal(at(694_000, 50_000)?.tier, 1)
   // The pressure band bypasses the growth gate; the best-mass tier wins; the
   // emergency voice rides the emergency share.
   const band = call({ usage: 0.8, masses: masses(10_000, 90_000) })
@@ -523,7 +525,7 @@ test('an exempt tool result inside the protected window folds alone: no span run
   assert.deepEqual(takeBatch(all, 100000, all).batch.map((entry) => entry.id), ['t-1', 't-2', 'tool-19'])
 })
 
-test('a fold record may cover a batch: every unit is validated and credited to its task', () => {
+test('a fold record may cover a batch: every unit is validated; 0.2 task events surface as issues (§6.7)', () => {
   const B = (anchorSeq) => ({ atSeq: anchorSeq, anchorSeq })
   const tree = foldTaskEvents([
     { op: 'create', task: { id: 't-1', parentTaskId: null, title: 'one', start: B(2) } },
@@ -538,12 +540,11 @@ test('a fold record may cover a batch: every unit is validated and credited to i
       ],
     },
   ])
-  assert.deepEqual(tree.issues, [])
+  // §6.7: the 0.2 task events that used to feed the tree are refused now, and
+  // the refusal is surfaced as issues — never fatal to the fold record itself.
+  assert.deepEqual(tree.issues.map((issue) => issue.op), ['create', 'create', 'close'])
   assert.equal(tree.folds.length, 1)
   assert.equal(tree.folds[0].units.length, 2)
-  assert.deepEqual(tree.tasks.get('t-1').foldedRanges.map((range) => range.unitId), ['t-1#2'])
-  assert.deepEqual(tree.tasks.get('t-1.2').foldedRanges.map((range) => range.unitId), ['t-1.2'])
-  assert.equal(tree.tasks.get('t-1.2').foldState, 'full')
   const empty = foldTaskEvents([{ op: 'fold', by: 'engine', atSeq: 61, tokens: 1, afterTokens: 1, unit: { id: 'x', kind: 'task', fromSeq: 1, toSeq: 2 }, units: [] }])
   assert.match(empty.issues[0].message, /at least one unit/)
   assert.equal(empty.folds.length, 0)

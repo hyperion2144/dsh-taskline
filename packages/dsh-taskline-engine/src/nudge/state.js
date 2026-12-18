@@ -6,6 +6,12 @@
 import { promptTokensOf } from 'dsh-taskline-core/units'
 import { fill, texts } from 'dsh-taskline-core/i18n'
 
+
+// The nudge format's major version. A reminder written by another major (a
+// 0.2.x nudge still on the surface after an in-place upgrade) names units that
+// no longer exist in the current plan; its silence rules must not gate the
+// new version's first reminder (PR review, 2026-12-17).
+export const NUDGE_MAJOR = 3
 /** A tier-1 nudge whose fold took less than this share of the offered mass marks the channel as not draining (bili STALL_HARVEST_RATIO). */
 const STALL_HARVEST_RATIO = 0.5
 

@@ -1,10 +1,22 @@
 /** Settings written through the DSH settings service (configForms), mirroring the compress.* keys (ADR 0018). */
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 
-import { describeError } from './format.js'
-
 import { SECTIONS, draftOf, opsOf } from './settings-fields.js'
+
+/** The message of a failed save, whatever shape the settings service threw (errors and plain objects alike). */
+function describeError(error) {
+  if (error === undefined || error === null) return String(error)
+  if (typeof error === 'string') return error
+  const message = error.message ?? error.code
+  if (typeof message === 'string' && message !== '') return message
+  try {
+    return JSON.stringify(error)
+  } catch {
+    return String(error)
+  }
+}
+
 function Section({ title, children }) {
   return (
     <section className="taskline-settings-section">
@@ -59,6 +71,15 @@ export function SettingsPanel({ settings, t }) {
   const [draft, setDraft] = useState(() => draftOf(value))
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const adopted = useRef(snapshot?.status === 'ready' ? snapshot.revision : undefined)
+  // The first snapshot usually arrives after mount (the mirror is still
+  // loading): adopt the accepted Host values once they land instead of
+  // showing — and later saving — the fallbacks.
+  useEffect(() => {
+    if (snapshot?.status !== 'ready' || adopted.current === snapshot.revision) return
+    adopted.current = snapshot.revision
+    setDraft(draftOf(snapshot.value ?? {}))
+  }, [snapshot?.status, snapshot?.revision])
   const set = (key) => (next) => setDraft((current) => ({ ...current, [key]: next }))
 
   const save = async () => {

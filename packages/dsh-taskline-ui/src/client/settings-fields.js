@@ -4,6 +4,10 @@
 // setting is one row — not a useState, a desired[] entry and a JSX block
 // that have to stay in step by hand. The host schema (core settings/schema.js)
 // stays the validation authority; the bounds here are only the input's.
+//
+// Restored from 0.2.0 for the 0.3.0 Plugins page (the 0.3.0 client rewrite
+// dropped the settings slot). The task model moved to Timeline, so nesting
+// depth is gone and the tasks group carries the two 0.3.0 switches instead.
 export const SECTIONS = [
   {
     id: 'triggers',
@@ -86,7 +90,8 @@ export const SECTIONS = [
   {
     id: 'tasks',
     fields: [
-      { key: 'maxDepth', path: ['nesting', 'maxDepth'], kind: 'number', min: 0, max: 5, step: 1, fallback: 2 },
+      { key: 'tasksGuard', path: ['tasks', 'guard'], kind: 'switch', fallback: true },
+      { key: 'autoEnableTimeline', path: ['tasks', 'autoEnableTimeline'], kind: 'switch', fallback: true },
       { key: 'everyTurn', path: ['state', 'everyTurn'], kind: 'switch', fallback: false },
     ],
   },
