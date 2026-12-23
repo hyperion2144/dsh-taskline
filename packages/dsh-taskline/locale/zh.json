@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "任务线",
+    "description": "让任务拥有对话：任务由官方 Timeline 插件拥有，上下文按归因的任务或间隙折叠，带压缩提示、取回、任务纪律与 Timeline 面板上的折叠记录。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

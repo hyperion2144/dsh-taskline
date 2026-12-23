@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Taskline",
+    "description": "Tasks belong to the official Timeline plugin: context is folded by attributed task or gap, with nudges, recall, task discipline and fold records on the Timeline panel.",
+    "detail": "docs/DETAIL.md"
+  }
+}

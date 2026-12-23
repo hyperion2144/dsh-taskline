@@ -1,0 +1,286 @@
+/**
+ * Host half of dsh-taskline-core: settings, records, projection, the fold tool,
+ * per-step state, and the owner RPC the enhanced Timeline panel reads through.
+ */
+import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+
+import { eventAt, messageText, turnOpening } from '../attribution/index.js'
+import { fill, onLocaleChange, publishLocale, setLocalePreference, texts, trackingInstructions } from './i18n.js'
+import { lastStateRow, stateRowDue, taskStateText } from './state-text.js'
+import { measureCalibrated, readPressure, sessionPlan } from '../units/index.js'
+import { tasklineProjection } from '../projection.js'
+import { handleTasklineRpc } from './rpc.js'
+import { createTaskTools } from './tools.js'
+import { setTimelineLive } from '../timeline/index.js'
+import { ensureTimeline, timelinePresent } from './auto-enable.js'
+import { publishSettings, readSettings, resolveConfig } from '../settings/index.js'
+import { guardReason, guardViolations } from './timeline-guard.js'
+import { appendEvent, buildTree, readEvents, readUndoneFolds, setSessionResolver, surfaceFor } from '../records.js'
+import { estimateTokens } from '../recall/index.js'
+import { foldTaskEvents } from '../model/index.js'
+
+// Async module shape: the host loader's per-channel web route only registers
+// reliably when this entry is an async module (v0.2 was async via records.js's
+// top-level await and mounted /taskline; the sync shape left POST /taskline/*
+// unanswered at the webserver's resource layer — 405, isolated host 2026-12-17).
+await Promise.resolve()
+
+export const name = 'taskline-core'
+export const inject = ['tools', 'sessionProjections', 'loader', 'systemPrompt', 'agents']
+export { Config } from '../settings/index.js'
+
+
+export function apply(ctx, config) {
+  publishSettings(ctx.fiber?.entry?.options?.config ?? config)
+  // The DSH `locale` setting decides the host language unless it is `auto`, in
+  // which case the language the client synced over RPC wins.
+  const localePreference = () => {
+    try {
+      const entry = ctx.get('settings')?.describe({ redactSecrets: true }).find((item) => item.ns === 'locale')
+      const value = entry?.value
+      return typeof value === 'object' && value !== null && typeof value.preference === 'string' ? value.preference : 'auto'
+    } catch {
+      return 'auto'
+    }
+  }
+  if (typeof ctx.systemPrompt?.section === 'function') {
+    // Re-evaluated per request, so a language switch reaches the next turn.
+    ctx.systemPrompt.section({
+      name: 'taskline:tracking', order: 110, interpolate: false, text: () => {
+        // The discipline section names tools only Timeline provides: while the
+        // Timeline plugin is absent, the folding and recall instructions stand
+        // on their own and the rules are not injected at all (ADR 0022).
+        const present = timelinePresent(ctx)
+        return trackingInstructions(localePreference(), { timeline: present })
+      },
+    })
+  }
+  // The adapter's abandoned-tree rule keys off the same probe: while Timeline
+  // runs, its active tasks stay open however quiet the snapshots get.
+  setTimelineLive(() => {
+    return timelinePresent(ctx)
+  })
+  // The timeline discipline guard (ADR 0022): Timeline has no one-in-progress
+  // rule, taskline adds it over the same hook Timeline uses to mask todo_write.
+  // Silent when Timeline is absent (nothing to guard) or the setting is off.
+  ctx.tools.guard?.((exec) => {
+    if (exec?.name !== 'timeline_tasks' || resolveConfig(config).tasks.guard !== true) return undefined
+    const timeline = ctx.get('timeline')
+    if (!timelinePresent(ctx)) return undefined
+    const agent = exec.agent
+    if (agent === undefined || agent?.session === undefined) return undefined
+    let tree
+    try {
+      const state = timeline.stateOf(agent.session)
+      const trees = state?.view?.trees
+      if (!Array.isArray(trees)) return undefined
+      const treeId = exec.arguments?.tree ?? state.view.activeTreeId
+      tree = trees.find((item) => item?.id === treeId) ?? trees.find((item) => item?.id === state.view.activeTreeId)
+    } catch {
+      // A Timeline that cannot answer its state right now is not ours to block on.
+      return undefined
+    }
+    const patches = exec.arguments?.tasks
+    if (tree === undefined || !Array.isArray(patches) || patches.length === 0) return undefined
+    const violations = guardViolations(tree.tasks, patches)
+    if (violations.length === 0) return undefined
+    return {
+      reason: guardReason(violations, texts(localePreference()).guard),
+      info: { name: 'TasklineError', code: 'TASKLINE_TIMELINE_DISCIPLINE' },
+    }
+  })
+  ctx.on('loader/volatile-update', () => {
+    try {
+      publishSettings(ctx.fiber?.entry?.options?.config ?? config)
+    } catch {
+      // An invalid in-flight edit keeps the last valid settings.
+    }
+  })
+  setSessionResolver((session) => ctx.get('sessions')?.get?.(session?.id) ?? session)
+
+  // Fold state is read against the surface model: what is on it now, and every
+  // node that ever was, in surface order (step markers never reach the surface).
+  const treeOf = (session) => buildTree(session)
+
+  // Per-session injection memory: the seq the last state row covered. What the
+  // model was last told is read from the log itself (state-text.js `lastStateRow`).
+  const injected = new Map()
+  const meterScope = { tokenMeter: undefined, llm: undefined }
+  ctx.inject(['tokenMeter', 'llm'], (scope) => {
+    meterScope.tokenMeter = scope.tokenMeter
+    meterScope.llm = scope.llm
+  })
+
+  const tokenNodesFor = (session) => {
+    if (meterScope.tokenMeter !== undefined) {
+      try {
+        return measureCalibrated(meterScope.tokenMeter, session).nodes
+      } catch {
+        // fall through to the estimate below
+      }
+    }
+    const nodes = []
+    for (const seq of session.surface?.nodes ?? []) {
+      const event = eventAt(session, seq)
+      if (event === undefined) continue
+      nodes.push({ seq, tokens: estimateTokens(messageText(event)) })
+    }
+    return nodes
+  }
+
+  const pressureOf = async (session) => {
+    // Without the host's meters (or when they cannot measure): the text
+    // estimates as they are, and no window to put them against.
+    const unmeasured = () => ({ totalTokens: tokenNodesFor(session).reduce((total, node) => total + (node.tokens ?? 0), 0), contextWindow: null, usableWindow: null, ratio: null })
+    if (meterScope.tokenMeter === undefined || meterScope.llm === undefined) return unmeasured()
+    const pressure = await readPressure(meterScope, session)
+    return pressure === null ? unmeasured() : pressure
+  }
+
+  // The one plan every fold is planned against: task_read lists it, compress
+  // validates against it and the engine's nudge names its units, so a unit the
+  // nudge recommends is a unit compress accepts (200k benchmark r34: two of the
+  // four recommended units came back `not foldable now`). The engine's own plan
+  // for its folds is computed from the same inputs: DSH's pairing checks read
+  // `session.eventAt`, which answers undefined for log segments a replayed
+  // session has not loaded, so they get the snapshot's lookup.
+  const pairingOf = (session) => ({ surface: session.surface, eventAt: (seq) => eventAt(session, seq) })
+  const planOf = (session, tree, options = {}) => sessionPlan({
+    session,
+    tree,
+    tokenNodes: tokenNodesFor(session),
+    settings: readSettings(),
+    isBalancedBefore: (session, seq) => {
+      try {
+        return toolPairingBalancedBefore(pairingOf(session), seq)
+      } catch {
+        return true
+      }
+    },
+    isBalancedAfter: (seq) => {
+      try {
+        return toolPairingBalancedAfter(pairingOf(session), seq)
+      } catch {
+        return true
+      }
+    },
+    contextWindow: options.contextWindow,
+  })
+
+  const deps = {
+    planOf,
+    publishLocale,
+    // A task_read cut boundary must fall on a tool-pair edge, so the resulting
+    // unit can be replaced without tearing a tool call from its result.
+    isBalancedAfter: (session, seq) => {
+      try {
+        return toolPairingBalancedAfter(pairingOf(session), seq)
+      } catch {
+        return true
+      }
+    },
+  }
+  // Tool descriptions are strings fixed at registration: re-register on language change.
+  let disposeTools = []
+  const registerTools = () => {
+    for (const dispose of disposeTools) { try { dispose() } catch { /* already gone */ } }
+    disposeTools = createTaskTools({ ...deps }).map((tool) => ctx.tools.register(tool))
+  }
+  registerTools()
+  ctx.effect(() => onLocaleChange(() => { registerTools() }), 'taskline: localized tools')
+
+  // Task state rides exactly like time-context: a pre-step decision message, so at
+  // step 1 it sits right after the user's message — before the model's first
+  // call — and is never appended to the surface by us; the harness records it
+  // as this step's injection row. The text is recomputed from the log each step.
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const agent = payload?.agent
+    const decision = await next()
+    if (agent === undefined || decision?.kind === 'reject' || payload?.signal?.aborted) return decision
+    try {
+      const session = agent.session
+      const events = readEvents(session)
+      const tree = foldTaskEvents(readEvents(session))
+      // The row goes in when the session opens and at the step the state the model
+      // can still see has moved — the way the harness admits its runtime context
+      // (state-text.js `stateRowDue`; `state.everyTurn` asks for one at every turn's
+      // opening too). Session objects are not stable across turns, so what was
+      // announced is read from the log itself: the last row on the surface.
+      let entry = injected.get(session.id)
+      if (entry === undefined) {
+        const snapshot = session.snapshotEvents?.() ?? []
+        const lastTurnEnd = Math.max(0, ...snapshot.filter((event) => event?.type === 'turn/end').map((event) => event.seq))
+        const turnStart = Math.max(0, ...snapshot.filter((event) => event?.type === 'turn/start').map((event) => event.seq))
+        entry = { since: lastTurnEnd > 0 ? lastTurnEnd : turnStart }
+        injected.set(session.id, entry)
+      }
+      const t = texts(localePreference())
+      const hidden = readUndoneFolds(session)
+      // Degraded mode is part of the base: with it in, the text stays stable
+      // across steps and the row is not re-injected on every turn (review #77).
+      const timeline = timelinePresent(ctx)
+      const base = taskStateText(tree, { hidden, t, timeline })
+      // What the model can still see: the last row on the surface carries its state
+      // text without the notes; a row a fold took off the surface reads as none.
+      const surface = surfaceFor(session).nodes
+      const last = lastStateRow(session.snapshotEvents?.() ?? [], (seq) => surface.includes(seq))
+      if (!stateRowDue({ opening: turnOpening(session), changed: base !== last?.base, everyTurn: readSettings().state.everyTurn === true })) return decision
+      const text = taskStateText(tree, { hidden, t, timeline })
+      return {
+        ...decision,
+        messages: [
+          ...decision.messages,
+          createUserMessage({
+            content: [{ type: 'text', text }],
+            source: { kind: 'taskline', form: 'snapshot', state: base, sections: [{ name: 'taskline-state', text }] },
+          }),
+        ],
+      }
+    } catch {
+      // State is advisory; an unreadable tree yields no row rather than a failed step.
+      return decision
+    }
+  }, { prepend: true })
+
+  // One-shot auto-enable of the Timeline bundle (ADR 0022). A timer
+  // callback has left any AsyncLocalStorage transaction context, so the
+  // plugin-manager call queues on the HMR queue instead of nesting into the
+  // startup merge's own transaction. Result only logged: availability is
+  // re-probed per use, an enabled-but-not-yet-loaded layer must not count as
+  // present, and a failed attempt just leaves degraded mode standing.
+  if (readSettings().tasks.autoEnableTimeline !== false) {
+    setTimeout(() => {
+      void ensureTimeline(ctx, {
+        attempted: readSettings().tasks.autoEnableTimeline !== true,
+        mark: () => ctx.get('settings')?.mutate('taskline', [{ op: 'set', path: ['tasks', 'autoEnableTimeline'], value: false }]),
+        log: (level, message) => ctx.logger?.[level]?.(message),
+      }).catch(() => { })
+    }, 0)
+  }
+  ctx.provide('taskline', {
+    treeOf,
+    appendEvent,
+    planOf,
+    pressureOf,
+    // The calibrated measurement itself (core units/pricing.js): the compress
+    // precheck sizes a summary with the factor the list prices its unit by.
+    measureOf: (session) => measureCalibrated(meterScope.tokenMeter, session),
+    tokenNodesFor,
+  })
+  // The /taskline RPC channel serves the Timeline panel's fold-record reads.
+  // inject waits for webServer — like the official Timeline's storage.ts does
+  // for its /timeline channel. Without this the prefix route never mounts on
+  // the web transport and POST /taskline/* answers 405 at the resource layer.
+  ctx.inject(['connection', 'sessions', 'webServer'], (scope) => {
+    scope.connection.rpc.handle('/taskline', handleTasklineRpc({ scope, ...deps }))
+  })
+  // The fold records reach the panel through the session projection face
+  // (sessions.binding(id).session.projections.faceOf) — zero HTTP, the same
+  // channel the official Timeline panel consumes. The old /taskline rpc
+  // channel never mounted on the web transport (POST /taskline/* answered
+  // 405 at the resource layer), so the bridge and its file are gone.
+  ctx.sessionProjections.register(tasklineProjection()).catch((error) => {
+  })
+}
+
