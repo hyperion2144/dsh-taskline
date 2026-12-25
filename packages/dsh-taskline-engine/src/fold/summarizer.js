@@ -23,6 +23,13 @@ import { replayedPrefix } from './replay.js'
 /** Room a replayed request needs over its own output cap: the instruction that replaces the tail after the span. */
 const REPLAY_SLACK = 4096
 
+/**
+ * The auxiliary-model slot for engine-written summaries (`taskline-fold`, DSH 0.4).
+ * The engine publishes it here from wherever it was mounted (engine.js); the
+ * summarizer may run in another cordis realm than the row that declared it.
+ */
+export const FOLD_SLOT = Symbol.for('dsh-taskline.foldSlot')
+
 /** The final user message of the summarization request: where the span lies inside a replay, the units covered, the spec, the rules. */
 export function summarizationInstruction(labels, boundary = undefined, t = texts()) {
   // One section per unit, in the same shape the model writes for `compress`
@@ -121,18 +128,54 @@ export function sectionSize(body, original) {
   return { tokens, originalTokens, smaller: text !== '' && (source === '' || tokens < originalTokens) }
 }
 /**
- * Where the summarization request goes: the configured pair, else the conversation's route.
- * `own` says it is the conversation's own route — the only one that may hold
- * the conversation in its cache.
+ * The conversation's own route: what the last request was sent as, else the agent's options.
  */
-function summarizationTarget(config, agent) {
-  if (typeof config?.summarizationProvider === 'string' && config.summarizationProvider.length > 0) {
-    return { target: { provider: config.summarizationProvider, model: String(config.summarizationModel ?? '') }, own: false }
-  }
+export function primaryRouteOf(agent) {
   const routed = agent?.session?.requestHeader?.()?.config
-  if (routed !== undefined && routed.provider.length > 0 && routed.model.length > 0) return { target: { provider: routed.provider, model: routed.model }, own: true }
-  if (agent?.options?.provider && agent?.options?.model) return { target: { provider: agent.options.provider, model: agent.options.model }, own: true }
+  if (routed !== undefined && routed.provider.length > 0 && routed.model.length > 0) return { provider: routed.provider, model: routed.model }
+  if (agent?.options?.provider && agent?.options?.model) return { provider: agent.options.provider, model: agent.options.model }
   return undefined
+}
+
+const sameRoute = (a, b) => a !== undefined && b !== undefined && a.provider === b.provider && a.model === b.model
+
+/**
+ * Where the summarization request goes, and whether it is the conversation's own route.
+ *
+ * In order: the configured pair (the stock engine's dedicated summarization model);
+ * else the auxiliary-model slot `taskline-fold` (DSH 0.4: the user's choice for this
+ * task, default the primary model; absent before 0.4); else the conversation's route.
+ *
+ * `own` says the request goes to the conversation's own route — the only one that
+ * may hold the conversation in its cache, so the only one the leading replay is
+ * sent to. A slot that resolves elsewhere (the shared auxiliary model, or a pinned
+ * pair) gets the span alone (ADR 0014).
+ */
+export async function summarizationTarget(config, agent, slot, signal) {
+  if (typeof config?.summarizationProvider === 'string' && config.summarizationProvider.length > 0) {
+    return { target: { provider: config.summarizationProvider, model: String(config.summarizationModel ?? '') }, own: false, requestedEffort: undefined }
+  }
+  const primary = primaryRouteOf(agent)
+  if (slot !== undefined && slot !== null) {
+    // An unreadable preference (a provider listing that did not answer, a request
+    // aborted here) must not lose the fold: the conversation's route still folds it.
+    let selection
+    try {
+      selection = await slot.resolve(primary, signal)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      selection = undefined
+    }
+    if (selection?.route !== undefined) {
+      return {
+        target: { provider: selection.route.provider, model: selection.route.model },
+        own: sameRoute(selection.route, primary),
+        requestedEffort: selection.requestedEffort,
+      }
+    }
+  }
+  if (primary === undefined) return undefined
+  return { target: primary, own: true, requestedEffort: undefined }
 }
 
 /**
@@ -217,14 +260,24 @@ function finishError(platform, finish) {
  * @returns safe text-only summary blocks and the exact call envelope and output
  */
 export async function summarizeWithSpec(platform, ctx, config, input, agent, signal, { labels = [], replay = true, instruction = undefined, outputTokens = undefined } = {}) {
-  const found = summarizationTarget(config, agent)
+  const latch = globalThis[FOLD_SLOT]
+  let slot
+  try {
+    slot = latch === undefined || latch === null ? undefined : await latch.ready
+  } catch {
+    // A declaration the service refuses (a conflicting task) must not lose the fold:
+    // the conversation's route still folds it.
+    slot = undefined
+  }
+  const found = await summarizationTarget(config, agent, slot, signal)
   if (found === undefined) {
     throw new Error('no provider/model available for summarization: set both BasicCompactionConfig summarization fields, route one request, or set both AgentOptions fields')
   }
-  const { target, own } = found
+  const { target, own, requestedEffort } = found
   const maxTokens = outputTokens ?? maxTokensFor(config, target)
-  const reasoningEffort = reasoningFor(agent)
-  // The conversation's own route reads the leading replay from its cache; a
+  // The slot's effort wins when the task has one; otherwise the request thinks
+  // at the conversation's own level (reasoningFor).
+  const reasoningEffort = requestedEffort ?? reasoningFor(agent)
   // dedicated summarization model has never seen the conversation and would be
   // billed for all of it.
   let replayed = null

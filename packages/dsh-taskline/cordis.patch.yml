@@ -6,12 +6,22 @@
 # 2. The host-plane engine: preset profiles (web) never use the host row; preset-less
 #    profiles (headless, tui) run on it, so taskline's engine replaces it there.
 # 3. Preset rows inject the latch so the hook is registered before their config is
-#    resolved. DSH 0.2.3 ships no inject list on these rows; re-check on upgrade.
+#    resolved. DSH ships no inject list on these rows and the gate row sits after
+#    them: a preset without the latch resolves first and keeps the stock engine
+#    (preset-chat did until 0.4.0). Every new preset needs a row here; re-check on upgrade.
 - insert:
     - id: taskline-gate
       name: dsh-taskline-engine/host
     - id: taskline-engine
       name: dsh-taskline-engine
+      # The fold task's model preference. The row is DSH 0.4's own slot plugin:
+      # the plugin page writes the choice here and the engine reads it live
+      # (fold/model-slot.js declares the task under the row above, so the
+      # choice shows on this bundle's page). Before DSH 0.4 the slot plugin
+      # does not exist: this row alone fails to import and folds keep the
+      # conversation's model — disable the row there to silence it.
+    - id: auxiliary-model-taskline-fold
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
     - id: taskline
       name: dsh-taskline-core
       # Every setting is left to the schema defaults (step, hard line, fold limits,
@@ -23,6 +33,8 @@
 - id: compaction-basic
   disabled: true
 - id: preset-standard
+  inject: [tasklineCompactionPolicy]
+- id: preset-chat
   inject: [tasklineCompactionPolicy]
 - id: preset-ptc
   inject: [tasklineCompactionPolicy]

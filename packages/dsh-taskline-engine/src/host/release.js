@@ -94,8 +94,26 @@ export function projectRelease(event, context) {
   return new Map([[data.callSeq, { ...message, content }]])
 }
 
-/** The definition the engine host registers on the sessions service. */
-export const releaseProjection = Object.freeze({ type: RELEASE_TYPE, project: projectRelease })
+/**
+ * The definition the engine host registers on the sessions service.
+ *
+ * One object identity per process (keyed by a global symbol): session-store
+ * remembers the exact projection objects a live surface used and refuses
+ * further reads once that object leaves the registered list. A hot reload or
+ * plugin update re-evaluates this module; keeping the object in a global slot
+ * and pointing `project` at the latest module's implementation lets the
+ * registered definition survive the reload and still pick up new code.
+ */
+const PROJECTION_SLOT = Symbol.for('dsh-taskline.releaseProjection')
+const PROJECTION_IMPL_SLOT = Symbol.for('dsh-taskline.releaseProjectionImpl')
+globalThis[PROJECTION_IMPL_SLOT] = projectRelease
+export const releaseProjection = (globalThis[PROJECTION_SLOT] ??= Object.freeze({
+  type: RELEASE_TYPE,
+  project(event, context) {
+    const impl = globalThis[PROJECTION_IMPL_SLOT]
+    return typeof impl === 'function' ? impl(event, context) : new Map()
+  },
+}))
 
 /** The assistant message that carries a tool call, by its call id. */
 export function callMessageOf(events, callId) {

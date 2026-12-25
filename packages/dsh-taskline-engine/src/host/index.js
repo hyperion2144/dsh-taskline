@@ -8,6 +8,7 @@
 import { onLocaleChange } from 'dsh-taskline-core/i18n'
 import { createFoldTools } from './tools.js'
 import { releaseProjection } from './release.js'
+import { registerReleaseProjection } from './projection.js'
 import { ENGINE_PACKAGE, installLatch, installRenameHook } from './hook.js'
 import { calibratedMeter } from 'dsh-taskline-core/units'
 
@@ -39,12 +40,11 @@ export function apply(ctx) {
     globalThis[Symbol.for('dsh-taskline.shrinkUnit')] = (session, taskId, limit) => engine.shrinkUnitFor(session, taskId, limit)
   })
 
-  ctx.inject(['sessions'], (scope) => {
-    try {
-      scope.sessions.registerMessageProjection(releaseProjection)
-    } catch (error) {
-      console.warn('[taskline] release projection not registered:', error instanceof Error ? error.message : String(error))
-    }
+  ctx.inject(['sessions'], () => {
+    // Root-fiber registration: the definition must outlive this plugin's
+    // reload/upgrade, because live sessions remember the exact object they
+    // used (host/projection.js).
+    registerReleaseProjection(ctx, releaseProjection)
   })
 
   // Tool descriptions are strings fixed at registration: re-register on language change.
