@@ -16,18 +16,18 @@
 用 DSH 的消息投影（message projection）：
 
 - `compress` 每段落定后追加一条释放记录 `plugin:taskline/release`（`{ callSeq, callId, units }`，log-only）。
-- 引擎在 `sessions` 服务上注册投影（`registerMessageProjection`）：对这条记录点名的那条 assistant 消息，把调用参数里已点名的 `summary` 键去掉，条目只留 `unitId`（2026-12-10 起；此前显示为 `[folded]` 占位，模型会照抄它，见 [ADR 0013](0013-compress-conditions-follow-billion-context.md)）。
+- 引擎在 `sessions` 服务上注册投影（`registerMessageProjection`）：对这条记录点名的那条 assistant 消息，把调用参数里已点名的 `summary` 键去掉，条目只留 `unitId`（2026-12-10 起；此前显示为 `[folded]` 占位，模型会照抄它，见 [ADR 0013](0013-compress-conditions-follow-billion-context.md)）。投影定义是进程级稳定对象，注册在根作用域：session-store 按对象引用记住会话用过的投影，插件热重载、升级或停用时不能把它从注册表撤走，否则使用过投影的活会话会拒绝读取。
 - 不新增检查点、不新增节点、不替换任何内容：surface 不变，日志里的原参数不动。
 - 投影是宽松的：目标不在当前 surface 上、不是带这个 `callId` 的 assistant 消息、参数不是 JSON、数据畸形——一律不改。投影抛错会让整个会话无法加载，坏记录的代价只是不生效。
 - 只释放「这次调用写的、已经折掉」的单元。`skipped` / `rejected` 的摘要不释放：它们没有检查点副本，模型要据此在同一轮改写。
 - 原始 JSON 字符串与已解析的参数两种形状都保持原样；解析过的参数先复制再改，不动日志对象。
-- 卸载插件后：这是 ignorable 的插件记录，宿主忽略它，原参数回到上下文，会话照常打开。`recall`、折叠页、折叠记录读的都是日志，不受影响。
+- 在未加载插件的新进程里打开会话：这是 ignorable 的插件记录，宿主忽略它，原参数回到上下文，会话照常打开。`recall`、折叠页、折叠记录读的都是日志，不受影响。
 - 被释放的调用位于折叠点之后：下一个请求从折叠点起本就未命中，投影不增加重计费。
 
 ## 代价
 
 - 模型在后续步骤里看到的历史调用不再带这份摘要；检查点那一份仍在，信息不丢。
-- 多一类记录和一个投影注册：引擎宿主需要 `inject: ['sessions']`，重复注册只告警不抛错。
+- 多一类记录和一个进程级投影注册：引擎宿主在根上下文注册一次，热重载时复用同一对象，不再重复注册。
 
 ## 不采用的方案
 

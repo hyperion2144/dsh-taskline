@@ -16,3 +16,5 @@ Taskline takes over DeepSeek Harness context compaction and folds history **by a
 ## Settings
 
 Compression thresholds, summary tiers, protection, storage and prompts (`compress.*`), and the task discipline switches (`tasks.guard`, `tasks.autoEnableTimeline`) live in the taskline settings form on the Plugins page (saved through the DSH settings service); names and defaults follow billion-context.
+
+From DSH 0.4 the taskline Plugins page also picks the model and reasoning effort for "Taskline folding summaries": every fold whose summary the engine writes follows it, by default the conversation's own model. With another model the fold sends only the folded span, without the replayed conversation prefix.

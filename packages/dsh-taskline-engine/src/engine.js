@@ -28,6 +28,9 @@ import { readSettings } from 'dsh-taskline-core/settings'
 import { ENGINE_MIN_FOLD_TOKENS, TOOL_RESULT_MIN_TOKENS, calibratedMeter, measureCalibrated, pressureLines, promptTokensOf, sessionPlan, sessionRetain } from 'dsh-taskline-core/units'
 
 import { foldUnit } from './fold/unit.js'
+import { installFoldSlot } from './fold/model-slot.js'
+import { ENGINE_PACKAGE } from './host/hook.js'
+import { runAsFiberTask } from './host/fiber-task.js'
 import { dshPlatform } from './transaction/platform.js'
 import { summarizeWithSpec, worthwhileOf } from './fold/summarizer.js'
 import { isTruncatedCheckpoint } from './fold/truncate.js'
@@ -112,6 +115,22 @@ export class TasklineEngine extends BasicCompactionEngine {
     } catch {
       // A sealed service keeps its prototype methods; the proxy path then stays as is.
     }
+    this.#installFoldModel(ctx)
+  }
+
+  /**
+   * Declare the fold task's auxiliary-model slot — from this bundle's own row only.
+   *
+   * `bindSlot` files the task under the declaring row's id and the plugin page
+   * lists it beside that row. The row that mounts this class inside an agent
+   * preset is the preset's (`compaction-basic`, renamed by host/hook.js), so a
+   * declaration there would show on no page; the bundle's host-plane row
+   * (`taskline-engine`) is the one that owns the choice. Every instance,
+   * wherever mounted, reads the published slot (fold/summarizer.js).
+   */
+  #installFoldModel(ctx) {
+    if (ctx?.fiber?.entry?.options?.name !== ENGINE_PACKAGE) return
+    ctx.effect(() => installFoldSlot(ctx), 'taskline-engine: fold model slot')
   }
 
   /** Between-step pressure check and overflow recovery (policy/triggers.js). */
@@ -319,8 +338,14 @@ export class TasklineEngine extends BasicCompactionEngine {
 
   /**
    * Step-boundary entry point (DSH calls it on `agent/pre-step`) and overflow recovery.
+   * The three entry points run as tasks of the plugin's fiber (host/fiber-task.js),
+   * so a reload or disable mid-fold waits for the fold to settle.
    */
   async compactIfNeeded(agent, trigger, signal) {
+    return runAsFiberTask(this.ctx, () => this.#compactIfNeeded(agent, trigger, signal))
+  }
+
+  async #compactIfNeeded(agent, trigger, signal) {
     const session = agent.session
     const settings = this.settings
     const measure = () => this.#totalOf(session)
@@ -819,6 +844,10 @@ export class TasklineEngine extends BasicCompactionEngine {
 
   /** `/compact`: fold every unit worth a summary, oldest first, at least one, on an idle agent. */
   async compactNow(agent, signal, sourceCommandId) {
+    return runAsFiberTask(this.ctx, () => this.#compactNow(agent, signal, sourceCommandId))
+  }
+
+  async #compactNow(agent, signal, sourceCommandId) {
     signal.throwIfAborted()
     let entered = false
     try {
@@ -889,6 +918,10 @@ export class TasklineEngine extends BasicCompactionEngine {
 
   /** External callers folding an explicit surface range with the engine's own summary. */
   async compactRegion(start, end, agent, signal) {
+    return runAsFiberTask(this.ctx, () => this.#compactRegion(start, end, agent, signal))
+  }
+
+  async #compactRegion(start, end, agent, signal) {
     const unit = { id: `range-${start}`, kind: 'task-segment', taskId: null, title: '指定区间', fromSeq: start, toSeq: end, tokens: 0 }
     // The caller named the range: it tiles its span already, as a forced fold does.
     const { result } = await this.fold(agent, unit, { signal, reach: false })
